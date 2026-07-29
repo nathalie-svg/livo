@@ -11,4 +11,8 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: { persistSession: false },
 });
 
-export const COMPLEX_ID = 'c1000000-0000-0000-0000-000000000001';
+export let COMPLEX_ID = 'c1000000-0000-0000-0000-000000000001';
+
+export function setComplexId(id: string) {
+  COMPLEX_ID = id;
+}
