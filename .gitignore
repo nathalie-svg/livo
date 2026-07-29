@@ -21,3 +21,6 @@ dist-ssr
 *.sln
 *.sw?
 .env
+
+qa/screenshots/
+.playwright-mcp/
