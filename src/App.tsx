@@ -9,6 +9,8 @@ import { Tickets } from '@/pages/Tickets';
 import { Communications } from '@/pages/Communications';
 import { WhatsAppBot } from '@/pages/WhatsAppBot';
 import { Settings } from '@/pages/Settings';
+import { Structure } from '@/pages/Structure';
+import { Providers } from '@/pages/Providers';
 import { supabase, COMPLEX_ID } from '@/lib/supabase';
 
 function App() {
@@ -55,6 +57,8 @@ function App() {
       {page === 'tickets' && <Tickets />}
       {page === 'communications' && <Communications />}
       {page === 'whatsapp' && <WhatsAppBot />}
+      {page === 'providers' && <Providers />}
+      {page === 'structure' && <Structure />}
       {page === 'settings' && <Settings />}
     </Layout>
   );

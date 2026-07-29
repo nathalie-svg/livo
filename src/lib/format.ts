@@ -167,3 +167,32 @@ export function paymentMethodLabel(method: string): string {
   };
   return labels[method] || method;
 }
+
+export function providerCategoryMeta(cat: string): { label: string; icon: string } {
+  const map: Record<string, { label: string; icon: string }> = {
+    plumbing: { label: 'Plomería', icon: 'Wrench' },
+    locksmith: { label: 'Cerrajería', icon: 'Key' },
+    electrical: { label: 'Electricidad', icon: 'Zap' },
+    security: { label: 'Seguridad', icon: 'ShieldCheck' },
+    cleaning: { label: 'Aseo', icon: 'Sparkles' },
+    gas: { label: 'Gas', icon: 'Flame' },
+    admin: { label: 'Administración', icon: 'Building2' },
+    other: { label: 'Otros', icon: 'Briefcase' },
+  };
+  return map[cat] || { label: cat, icon: 'Briefcase' };
+}
+
+export function sanitizePhone(phone: string): string {
+  return phone.replace(/[^0-9]/g, '');
+}
+
+export function buildWhatsAppLink(phone: string, message: string): string {
+  const clean = sanitizePhone(phone);
+  return `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
+}
+
+export function formatUnitName(pattern: string, towerName: string, internalId: string): string {
+  return pattern
+    .replace(/\{tower\}/g, towerName)
+    .replace(/\{unit\}/g, internalId);
+}

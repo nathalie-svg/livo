@@ -20,6 +20,7 @@ export interface Settings {
   pronto_pago_discount: number;
   pronto_pago_days: number;
   payment_gateway: string;
+  nomenclature_pattern: string;
 }
 
 export interface Tower {
@@ -178,4 +179,15 @@ export interface UnitWithDetails extends Unit {
   vehicles?: Vehicle[];
   pets?: Pet[];
   invoices?: Invoice[];
+}
+
+export interface Provider {
+  id: string;
+  complex_id: string;
+  name: string;
+  category: 'plumbing' | 'locksmith' | 'electrical' | 'security' | 'cleaning' | 'gas' | 'admin' | 'other';
+  phone: string;
+  notes: string;
+  active: boolean;
+  created_at: string;
 }

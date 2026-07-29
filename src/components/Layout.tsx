@@ -2,12 +2,14 @@ import { type ReactNode, useEffect, useState } from 'react';
 import {
   LayoutDashboard, Building2, Wallet, CalendarDays, MessageSquare,
   Megaphone, Smartphone, Settings, Search, Menu, X, ChevronRight,
+  Layers, Briefcase,
 } from 'lucide-react';
 import { Spotlight, type SpotlightResult } from './Spotlight';
 
 export type Page =
   | 'dashboard' | 'directory' | 'finance' | 'reservations'
-  | 'tickets' | 'communications' | 'whatsapp' | 'settings';
+  | 'tickets' | 'communications' | 'whatsapp' | 'settings'
+  | 'structure' | 'providers';
 
 interface NavItem {
   id: Page;
@@ -24,6 +26,8 @@ const navItems: NavItem[] = [
   { id: 'tickets', label: 'PQRS', icon: MessageSquare },
   { id: 'communications', label: 'Comunicados', icon: Megaphone },
   { id: 'whatsapp', label: 'WhatsApp Bot', icon: Smartphone },
+  { id: 'providers', label: 'Proveedores', icon: Briefcase },
+  { id: 'structure', label: 'Estructura', icon: Layers },
   { id: 'settings', label: 'Configuración', icon: Settings },
 ];
 
