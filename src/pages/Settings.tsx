@@ -8,18 +8,7 @@ import { LoadingState } from '@/components/ui/Feedback';
 
 export function Settings() {
   const [loading, setLoading] = useState(true);
-  const [settings, setSettings] = useState<SettingsType>({
-    id: '',
-    complex_id: COMPLEX_ID,
-    mora_rate_annual: 22,
-    ordinary_fee: 0,
-    due_day: 10,
-    pronto_pago_enabled: true,
-    pronto_pago_discount: 5,
-    pronto_pago_days: 5,
-    payment_gateway: 'Wompi',
-    nomenclature_pattern: '{tower} {unit}',
-  });
+  const [settings, setSettings] = useState<SettingsType | null>(null);
   const [complex, setComplex] = useState<Complex | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -67,7 +56,7 @@ export function Settings() {
     setTimeout(() => setSaved(false), 2000);
   }
 
-  if (loading) return <LoadingState label="Cargando configuración..." />;
+  if (loading || !settings) return <LoadingState label="Cargando configuración..." />;
 
   return (
     <div className="space-y-5 max-w-4xl mx-auto">
