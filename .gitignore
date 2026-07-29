@@ -24,3 +24,4 @@ dist-ssr
 
 qa/screenshots/
 .playwright-mcp/
+.superpowers/
