@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import {
   LayoutDashboard, Building2, Wallet, CalendarDays, MessageSquare,
   Megaphone, Smartphone, Settings, Search, Menu, X, ChevronRight,
-  Layers, Briefcase,
+  Layers, Briefcase, LogOut,
 } from 'lucide-react';
 import { Spotlight, type SpotlightResult } from './Spotlight';
 
@@ -37,9 +37,10 @@ interface LayoutProps {
   children: ReactNode;
   badgeCounts?: Partial<Record<Page, number>>;
   onSpotlightSelect: (result: SpotlightResult) => void;
+  onLogout: () => void;
 }
 
-export function Layout({ current, onNavigate, children, badgeCounts, onSpotlightSelect }: LayoutProps) {
+export function Layout({ current, onNavigate, children, badgeCounts, onSpotlightSelect, onLogout }: LayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
 
@@ -103,7 +104,7 @@ export function Layout({ current, onNavigate, children, badgeCounts, onSpotlight
         </nav>
 
         {/* User card */}
-        <div className="p-3 border-t border-ink-100 shrink-0">
+        <div className="p-3 border-t border-ink-100 shrink-0 space-y-2">
           <div className="flex items-center gap-3 px-2 py-2 rounded-xl bg-ink-50">
             <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-accent-400 to-accent-600 flex items-center justify-center text-white text-sm font-bold">
               MR
@@ -113,6 +114,12 @@ export function Layout({ current, onNavigate, children, badgeCounts, onSpotlight
               <p className="text-xs text-ink-400 truncate">Administradora</p>
             </div>
           </div>
+          <button
+            onClick={onLogout}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-ink-500 hover:bg-ink-50 hover:text-danger-600 transition-colors"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Cerrar sesión
+          </button>
         </div>
       </aside>
 
