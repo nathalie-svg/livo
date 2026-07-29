@@ -8,7 +8,18 @@ import { LoadingState } from '@/components/ui/Feedback';
 
 export function Settings() {
   const [loading, setLoading] = useState(true);
-  const [settings, setSettings] = useState<SettingsType | null>(null);
+  const [settings, setSettings] = useState<SettingsType>({
+    id: '',
+    complex_id: COMPLEX_ID,
+    mora_rate_annual: 22,
+    ordinary_fee: 0,
+    due_day: 10,
+    pronto_pago_enabled: true,
+    pronto_pago_discount: 5,
+    pronto_pago_days: 5,
+    payment_gateway: 'Wompi',
+    nomenclature_pattern: '{tower} {unit}',
+  });
   const [complex, setComplex] = useState<Complex | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -19,7 +30,18 @@ export function Settings() {
       supabase.from('settings').select('*').eq('complex_id', COMPLEX_ID).maybeSingle(),
       supabase.from('complexes').select('*').eq('id', COMPLEX_ID).maybeSingle(),
     ]);
-    setSettings(sRes.data as unknown as SettingsType | null);
+    setSettings((sRes.data as unknown as SettingsType | null) ?? {
+      id: '',
+      complex_id: COMPLEX_ID,
+      mora_rate_annual: 22,
+      ordinary_fee: 0,
+      due_day: 10,
+      pronto_pago_enabled: true,
+      pronto_pago_discount: 5,
+      pronto_pago_days: 5,
+      payment_gateway: 'Wompi',
+      nomenclature_pattern: '{tower} {unit}',
+    });
     setComplex(cRes.data as unknown as Complex | null);
     setLoading(false);
   }, []);
@@ -29,7 +51,8 @@ export function Settings() {
   async function save() {
     if (!settings) return;
     setSaving(true);
-    await supabase.from('settings').update({
+    const { data } = await supabase.from('settings').upsert({
+      complex_id: COMPLEX_ID,
       mora_rate_annual: settings.mora_rate_annual,
       ordinary_fee: settings.ordinary_fee,
       due_day: settings.due_day,
@@ -37,7 +60,8 @@ export function Settings() {
       pronto_pago_discount: settings.pronto_pago_discount,
       pronto_pago_days: settings.pronto_pago_days,
       payment_gateway: settings.payment_gateway,
-    }).eq('id', settings.id);
+    }, { onConflict: 'complex_id' }).select().maybeSingle();
+    if (data) setSettings(data as unknown as SettingsType);
     setSaving(false);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
@@ -68,8 +92,7 @@ export function Settings() {
       )}
 
       {/* Financial rules */}
-      {settings && (
-        <div className="card p-5 space-y-5">
+      <div className="card p-5 space-y-5">
           <h3 className="font-semibold text-ink-900 flex items-center gap-2"><Percent className="w-4 h-4 text-ink-400" /> Reglas financieras</h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -162,7 +185,6 @@ export function Settings() {
             </Button>
           </div>
         </div>
-      )}
 
       {/* Integrations */}
       <div className="card p-5">
