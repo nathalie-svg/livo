@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import {
   Building2, Search, User, Phone, Mail, CreditCard, Car, PawPrint,
   ChevronRight, Home, Users, ArrowLeft, Send, Link2, CheckCircle2,
+  Upload, FileSpreadsheet, AlertCircle, Loader2,
 } from 'lucide-react';
 import { supabase, COMPLEX_ID } from '@/lib/supabase';
 import type { Unit, Resident, Vehicle, Pet, Invoice, Payment, Tower } from '@/lib/types';
@@ -10,6 +11,7 @@ import { Badge } from '@/components/ui/Badge';
 import { LoadingState, EmptyState } from '@/components/ui/Feedback';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
+import { downloadTemplate, parseAndValidate, type ValidationResult, type BulkUploadRow } from '@/lib/bulkUpload';
 
 interface DirectoryProps {
   selectedUnitId?: string | null;
@@ -25,6 +27,11 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
   const [selectedUnit, setSelectedUnit] = useState<(Unit & { tower: Tower; residents: Resident[]; vehicles: Vehicle[]; pets: Pet[]; invoices: Invoice[] }) | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [sendModal, setSendModal] = useState(false);
+  const [bulkModal, setBulkModal] = useState(false);
+  const [bulkStep, setBulkStep] = useState<'upload' | 'preview' | 'processing' | 'done'>('upload');
+  const [bulkResult, setBulkResult] = useState<ValidationResult | null>(null);
+  const [bulkSummary, setBulkSummary] = useState<{ created: number; updated: number; errors: number } | null>(null);
+  const [bulkError, setBulkError] = useState('');
 
   const loadUnits = useCallback(async () => {
     setLoading(true);
@@ -76,6 +83,153 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
     );
   });
 
+  async function handleBulkFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBulkError('');
+    try {
+      const result = await parseAndValidate(file);
+      setBulkResult(result);
+      setBulkStep('preview');
+    } catch (err) {
+      setBulkError(err instanceof Error ? err.message : 'Error al procesar el archivo');
+    }
+    e.target.value = '';
+  }
+
+  async function processBulkUpload(rows: BulkUploadRow[]) {
+    setBulkStep('processing');
+    let created = 0;
+    let updated = 0;
+    let errors = 0;
+
+    // Get or create towers
+    const { data: existingTowers } = await supabase.from('towers').select('id, name').eq('complex_id', COMPLEX_ID);
+    const towerMap = new Map<string, string>();
+    (existingTowers || []).forEach((t) => towerMap.set(t.name.toLowerCase(), t.id));
+
+    for (const row of rows) {
+      try {
+        // Find or create tower
+        let towerId = towerMap.get(row.towerName.toLowerCase());
+        if (!towerId) {
+          const { data: newTower } = await supabase.from('towers').insert({
+            complex_id: COMPLEX_ID,
+            name: row.towerName,
+            floors: 1,
+          }).select().single();
+          if (newTower) {
+            towerMap.set(row.towerName.toLowerCase(), newTower.id);
+            towerId = newTower.id;
+          }
+        }
+        if (!towerId) { errors++; continue; }
+
+        // Check if unit exists (tower + internal_id)
+        const { data: existingUnit } = await supabase
+          .from('units')
+          .select('id')
+          .eq('tower_id', towerId)
+          .eq('internal_id', row.unitId)
+          .maybeSingle();
+
+        if (existingUnit) {
+          // Update: update owner resident info
+          updated++;
+          const { data: owner } = await supabase
+            .from('residents')
+            .select('id')
+            .eq('unit_id', existingUnit.id)
+            .eq('role', 'owner')
+            .eq('is_primary', true)
+            .maybeSingle();
+          if (owner) {
+            await supabase.from('residents').update({
+              full_name: row.ownerName,
+              phone: row.ownerPhone,
+              email: row.ownerEmail || null,
+            }).eq('id', owner.id);
+          } else {
+            await supabase.from('residents').insert({
+              unit_id: existingUnit.id,
+              full_name: row.ownerName,
+              phone: row.ownerPhone,
+              email: row.ownerEmail || null,
+              role: 'owner',
+              is_primary: true,
+            });
+          }
+          // Tenant upsert
+          if (row.tenantName) {
+            const { data: tenant } = await supabase
+              .from('residents')
+              .select('id')
+              .eq('unit_id', existingUnit.id)
+              .eq('role', 'tenant')
+              .maybeSingle();
+            if (tenant) {
+              await supabase.from('residents').update({
+                full_name: row.tenantName,
+                phone: row.tenantPhone || null,
+              }).eq('id', tenant.id);
+            } else {
+              await supabase.from('residents').insert({
+                unit_id: existingUnit.id,
+                full_name: row.tenantName,
+                phone: row.tenantPhone || null,
+                role: 'tenant',
+                is_primary: false,
+              });
+            }
+          }
+        } else {
+          // Create new unit
+          created++;
+          const { data: newUnit } = await supabase.from('units').insert({
+            tower_id: towerId,
+            complex_id: COMPLEX_ID,
+            internal_id: row.unitId,
+            floor: 1,
+            area: 72,
+            coefficient: 0.0035,
+          }).select().single();
+          if (newUnit) {
+            await supabase.from('residents').insert({
+              unit_id: newUnit.id,
+              full_name: row.ownerName,
+              phone: row.ownerPhone,
+              email: row.ownerEmail || null,
+              role: 'owner',
+              is_primary: true,
+            });
+            if (row.tenantName) {
+              await supabase.from('residents').insert({
+                unit_id: newUnit.id,
+                full_name: row.tenantName,
+                phone: row.tenantPhone || null,
+                role: 'tenant',
+                is_primary: false,
+              });
+            }
+            if (row.hasPets) {
+              await supabase.from('pets').insert({
+                unit_id: newUnit.id,
+                name: 'Mascota',
+                species: 'Perro',
+                breed: 'Criollo',
+              });
+            }
+          }
+        }
+      } catch {
+        errors++;
+      }
+    }
+
+    setBulkSummary({ created, updated, errors });
+    setBulkStep('done');
+  }
+
   if (loading) return <LoadingState label="Cargando directorio..." />;
 
   if (detailLoading) return <LoadingState label="Abriendo perfil del inmueble..." />;
@@ -86,9 +240,14 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-bold text-ink-900">Directorio de inmuebles</h1>
-        <p className="text-sm text-ink-500 mt-0.5">{units.length} unidades · Conjunto Residencial Los Altos del Bosque</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-ink-900">Directorio de inmuebles</h1>
+          <p className="text-sm text-ink-500 mt-0.5">{units.length} unidades · Conjunto Residencial Los Altos del Bosque</p>
+        </div>
+        <Button variant="secondary" onClick={() => { setBulkModal(true); setBulkStep('upload'); setBulkResult(null); setBulkError(''); setBulkSummary(null); }}>
+          <Upload className="w-4 h-4" /> Carga masiva Excel
+        </Button>
       </div>
 
       {/* Filters */}
@@ -187,6 +346,180 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
         }
       >
         <p className="text-sm text-ink-600">Selecciona una unidad desde el directorio para generar y enviar la cuenta de cobro.</p>
+      </Modal>
+
+      {/* Bulk upload modal */}
+      <Modal
+        open={bulkModal}
+        onClose={() => setBulkModal(false)}
+        title="Carga masiva desde Excel"
+        subtitle="Upsert inteligente: crea o actualiza inmuebles automáticamente"
+        size="xl"
+        footer={bulkStep === 'done' ? (
+          <Button onClick={() => { setBulkModal(false); loadUnits(); }}><CheckCircle2 className="w-4 h-4" /> Listo</Button>
+        ) : bulkStep === 'preview' && bulkResult ? (
+          <>
+            <Button variant="secondary" onClick={() => setBulkStep('upload')}>Volver</Button>
+            <Button onClick={() => processBulkUpload(bulkResult.rows)} disabled={bulkResult.errors.length > 0}>
+              <Upload className="w-4 h-4" /> {bulkResult.errors.length > 0 ? 'Corrige errores primero' : `Procesar ${bulkResult.rows.length} registros`}
+            </Button>
+          </>
+        ) : null}
+      >
+        {bulkStep === 'upload' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button onClick={downloadTemplate} className="card card-hover p-4 text-left border-2 border-dashed border-ink-200 hover:border-brand-400">
+                <FileSpreadsheet className="w-7 h-7 text-brand-500 mb-2" />
+                <p className="text-sm font-semibold text-ink-900">Descargar plantilla</p>
+                <p className="text-xs text-ink-400">Archivo .xlsx con columnas obligatorias y opcionales</p>
+              </button>
+              <label className="card card-hover p-4 text-left border-2 border-dashed border-ink-200 hover:border-brand-400 cursor-pointer">
+                <Upload className="w-7 h-7 text-accent-500 mb-2" />
+                <p className="text-sm font-semibold text-ink-900">Subir archivo</p>
+                <p className="text-xs text-ink-400">Selecciona un .xlsx o .csv procesado</p>
+                <input type="file" accept=".xlsx,.csv" className="hidden" onChange={handleBulkFile} />
+              </label>
+            </div>
+
+            {bulkError && (
+              <div className="flex items-center gap-2 p-3 rounded-xl bg-danger-50 border border-danger-200">
+                <AlertCircle className="w-4 h-4 text-danger-600" />
+                <p className="text-sm text-danger-700">{bulkError}</p>
+              </div>
+            )}
+
+            <div className="p-4 rounded-xl bg-ink-50">
+              <p className="text-xs font-semibold text-ink-600 mb-2">Columnas de la plantilla:</p>
+              <div className="grid grid-cols-2 gap-1.5 text-xs text-ink-500">
+                <span><strong className="text-ink-700">Número de Torre</strong> *</span>
+                <span><strong className="text-ink-700">Número de Apartamento</strong> *</span>
+                <span><strong className="text-ink-700">Nombre Propietario</strong> *</span>
+                <span><strong className="text-ink-700">Teléfono Propietario</strong> *</span>
+                <span>Correo Propietario</span>
+                <span>Nombre Arrendatario (opc.)</span>
+                <span>Teléfono Arrendatario (opc.)</span>
+                <span>Número de Personas</span>
+                <span>Mascotas (Sí/No)</span>
+              </div>
+              <p className="text-xs text-ink-400 mt-2">* Campos obligatorios. El sistema identifica cada inmueble por la combinación Torre + Apartamento.</p>
+            </div>
+          </div>
+        )}
+
+        {bulkStep === 'preview' && bulkResult && (
+          <div className="space-y-4">
+            {/* Summary */}
+            <div className="grid grid-cols-3 gap-3">
+              <div className="p-3 rounded-xl bg-ink-50 text-center">
+                <p className="text-2xl font-bold text-ink-900 tabular">{bulkResult.rows.length}</p>
+                <p className="text-xs text-ink-400">Filas detectadas</p>
+              </div>
+              <div className={`p-3 rounded-xl text-center ${bulkResult.errors.length > 0 ? 'bg-danger-50' : 'bg-success-50'}`}>
+                <p className={`text-2xl font-bold tabular ${bulkResult.errors.length > 0 ? 'text-danger-600' : 'text-success-600'}`}>{bulkResult.errors.length}</p>
+                <p className="text-xs text-ink-400">Errores</p>
+              </div>
+              <div className="p-3 rounded-xl bg-warning-50 text-center">
+                <p className="text-2xl font-bold text-warning-600 tabular">{bulkResult.warnings.length}</p>
+                <p className="text-xs text-ink-400">Advertencias</p>
+              </div>
+            </div>
+
+            {/* Errors */}
+            {bulkResult.errors.length > 0 && (
+              <div>
+                <p className="text-sm font-semibold text-danger-700 mb-2 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" /> Errores de validación ({bulkResult.errors.length})</p>
+                <div className="max-h-40 overflow-y-auto scrollbar-thin space-y-1">
+                  {bulkResult.errors.map((err, i) => (
+                    <div key={i} className="flex items-center gap-2 p-2 rounded-lg bg-danger-50 text-xs">
+                      <span className="font-mono font-semibold text-danger-700">Fila {err.row}</span>
+                      <span className="text-ink-600">{err.message}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Warnings */}
+            {bulkResult.warnings.length > 0 && (
+              <div>
+                <p className="text-sm font-semibold text-warning-700 mb-2 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" /> Advertencias ({bulkResult.warnings.length})</p>
+                <div className="max-h-32 overflow-y-auto scrollbar-thin space-y-1">
+                  {bulkResult.warnings.map((w, i) => (
+                    <div key={i} className="flex items-center gap-2 p-2 rounded-lg bg-warning-50 text-xs">
+                      <span className="font-mono font-semibold text-warning-700">Fila {w.row}</span>
+                      <span className="text-ink-600">{w.message}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Data preview */}
+            <div>
+              <p className="text-sm font-semibold text-ink-700 mb-2">Vista previa de datos</p>
+              <div className="overflow-x-auto scrollbar-thin max-h-60 overflow-y-auto">
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 bg-ink-50">
+                    <tr>
+                      <th className="text-left font-semibold text-ink-500 px-3 py-2">Torre</th>
+                      <th className="text-left font-semibold text-ink-500 px-3 py-2">Apto</th>
+                      <th className="text-left font-semibold text-ink-500 px-3 py-2">Propietario</th>
+                      <th className="text-left font-semibold text-ink-500 px-3 py-2">Teléfono</th>
+                      <th className="text-left font-semibold text-ink-500 px-3 py-2">Arrendatario</th>
+                      <th className="text-left font-semibold text-ink-500 px-3 py-2">Mascotas</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bulkResult.rows.slice(0, 20).map((r, i) => (
+                      <tr key={i} className="border-b border-ink-50">
+                        <td className="px-3 py-2 text-ink-700">{r.towerName}</td>
+                        <td className="px-3 py-2 text-ink-700 font-mono">{r.unitId}</td>
+                        <td className="px-3 py-2 text-ink-700">{r.ownerName}</td>
+                        <td className="px-3 py-2 text-ink-600 font-mono">{r.ownerPhone}</td>
+                        <td className="px-3 py-2 text-ink-600">{r.tenantName || '—'}</td>
+                        <td className="px-3 py-2 text-ink-600">{r.hasPets ? 'Sí' : 'No'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {bulkResult.rows.length > 20 && <p className="text-xs text-ink-400 mt-1 text-center">Mostrando 20 de {bulkResult.rows.length} filas</p>}
+            </div>
+          </div>
+        )}
+
+        {bulkStep === 'processing' && (
+          <div className="flex flex-col items-center justify-center py-12 gap-3">
+            <Loader2 className="w-8 h-8 text-brand-500 animate-spin" />
+            <p className="text-sm text-ink-500">Procesando {bulkResult?.rows.length || 0} registros...</p>
+          </div>
+        )}
+
+        {bulkStep === 'done' && bulkSummary && (
+          <div className="text-center py-8">
+            <div className="w-16 h-16 rounded-full bg-success-100 flex items-center justify-center mx-auto mb-4">
+              <CheckCircle2 className="w-8 h-8 text-success-600" />
+            </div>
+            <h3 className="text-lg font-bold text-ink-900">¡Carga masiva completada!</h3>
+            <div className="flex items-center justify-center gap-6 mt-4">
+              <div className="text-center">
+                <p className="text-2xl font-bold text-success-600 tabular">{bulkSummary.created}</p>
+                <p className="text-xs text-ink-400">Creados</p>
+              </div>
+              <div className="text-center">
+                <p className="text-2xl font-bold text-accent-600 tabular">{bulkSummary.updated}</p>
+                <p className="text-xs text-ink-400">Actualizados</p>
+              </div>
+              {bulkSummary.errors > 0 && (
+                <div className="text-center">
+                  <p className="text-2xl font-bold text-danger-600 tabular">{bulkSummary.errors}</p>
+                  <p className="text-xs text-ink-400">Errores</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );
