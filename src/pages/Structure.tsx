@@ -90,9 +90,11 @@ export function Structure() {
   }
 
   async function savePattern(pattern: string) {
-    if (!settings) return;
-    await supabase.from('settings').update({ nomenclature_pattern: pattern }).eq('id', settings.id);
-    setSettings({ ...settings, nomenclature_pattern: pattern });
+    const { data } = await supabase.from('settings').upsert(
+      { complex_id: COMPLEX_ID, nomenclature_pattern: pattern },
+      { onConflict: 'complex_id' }
+    ).select().maybeSingle();
+    if (data) setSettings(data as unknown as SettingsType);
     setPatternModal(false);
   }
 
