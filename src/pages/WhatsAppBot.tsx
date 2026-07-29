@@ -38,7 +38,8 @@ export function WhatsAppBot() {
     setLoading(true);
     const { data } = await supabase
       .from('whatsapp_logs')
-      .select('*')
+      .select('*, unit:units!inner(complex_id)')
+      .eq('unit.complex_id', COMPLEX_ID)
       .order('created_at', { ascending: false })
       .limit(50);
     setLogs(data || []);
