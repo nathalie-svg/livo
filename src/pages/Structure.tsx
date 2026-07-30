@@ -296,7 +296,7 @@ function TowerModal({ open, editing, onClose, onSave }: {
   open: boolean;
   editing?: Tower;
   onClose: () => void;
-  onSave: (name: string, floors: number) => void;
+  onSave: (name: string, floors: number, editingId?: string) => void;
 }) {
   const [name, setName] = useState('');
   const [floors, setFloors] = useState(8);
@@ -317,7 +317,7 @@ function TowerModal({ open, editing, onClose, onSave }: {
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancelar</Button>
-          <Button onClick={() => name.trim() && onSave(name.trim(), floors)} disabled={!name.trim()}><Check className="w-4 h-4" /> Guardar</Button>
+          <Button onClick={() => name.trim() && onSave(name.trim(), floors, editing?.id)} disabled={!name.trim()}><Check className="w-4 h-4" /> Guardar</Button>
         </>
       }
     >
