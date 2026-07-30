@@ -4,7 +4,7 @@ import {
   Clock, Building2, Users, ArrowUpRight, ArrowDownRight,
 } from 'lucide-react';
 import { supabase, COMPLEX_ID } from '@/lib/supabase';
-import type { Invoice, Ticket, Reservation } from '@/lib/types';
+import type { Invoice, Ticket } from '@/lib/types';
 import { formatCOP, formatCOPShort, monthName, timeAgo, ticketStatusMeta } from '@/lib/format';
 import { BarChart, DonutChart } from '@/components/ui/Charts';
 import { LoadingState, EmptyState } from '@/components/ui/Feedback';
@@ -18,23 +18,20 @@ export function Dashboard({ onNavigate }: DashboardProps) {
   const [loading, setLoading] = useState(true);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [reservations, setReservations] = useState<Reservation[]>([]);
   const [unitCount, setUnitCount] = useState(0);
   const [residentCount, setResidentCount] = useState(0);
 
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const [invRes, ticketRes, resRes, unitRes, residentRes] = await Promise.all([
+      const [invRes, ticketRes, unitRes, residentRes] = await Promise.all([
         supabase.from('invoices').select('*').eq('complex_id', COMPLEX_ID),
         supabase.from('tickets').select('*').eq('complex_id', COMPLEX_ID).order('created_at', { ascending: false }).limit(5),
-        supabase.from('reservations').select('*, common_area:common_areas!inner(*), unit:units(*)').eq('common_area.complex_id', COMPLEX_ID).order('start_time', { ascending: true }).limit(5),
         supabase.from('units').select('id', { count: 'exact', head: true }).eq('complex_id', COMPLEX_ID),
         supabase.from('residents').select('id, unit:units!inner(complex_id)', { count: 'exact', head: true }).eq('unit.complex_id', COMPLEX_ID),
       ]);
       setInvoices(invRes.data || []);
       setTickets(ticketRes.data || []);
-      setReservations(resRes.data || []);
       setUnitCount(unitRes.count || 0);
       setResidentCount(residentRes.count || 0);
       setLoading(false);
@@ -151,67 +148,33 @@ export function Dashboard({ onNavigate }: DashboardProps) {
         </div>
       </div>
 
-      {/* Bottom row: tickets + reservations */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Recent tickets */}
-        <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-ink-900">PQRS recientes</h3>
-            <button onClick={() => onNavigate('tickets')} className="text-xs font-semibold text-brand-600 hover:text-brand-700">
-              Ver todos
-            </button>
-          </div>
-          {tickets.length === 0 ? (
-            <EmptyState title="Sin PQRS recientes" />
-          ) : (
-            <div className="space-y-2.5">
-              {tickets.map((t) => {
-                const meta = ticketStatusMeta(t.status);
-                return (
-                  <div key={t.id} className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-ink-50 transition-colors cursor-pointer" onClick={() => onNavigate('tickets')}>
-                    <div className={`w-2 h-2 rounded-full ${meta.dot} shrink-0`} />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-ink-800 truncate">{t.subject}</p>
-                      <p className="text-xs text-ink-400">{timeAgo(t.created_at)} · {t.channel}</p>
-                    </div>
-                    <Badge color={meta.color as 'success' | 'warning' | 'danger' | 'accent' | 'ink'}>{meta.label}</Badge>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+      {/* Recent tickets */}
+      <div className="card p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-semibold text-ink-900">PQRS recientes</h3>
+          <button onClick={() => onNavigate('tickets')} className="text-xs font-semibold text-brand-600 hover:text-brand-700">
+            Ver todos
+          </button>
         </div>
-
-        {/* Upcoming reservations */}
-        <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-ink-900">Próximas reservas</h3>
-            <button onClick={() => onNavigate('reservations')} className="text-xs font-semibold text-brand-600 hover:text-brand-700">
-              Ver calendario
-            </button>
-          </div>
-          {reservations.length === 0 ? (
-            <EmptyState title="Sin reservas próximas" />
-          ) : (
-            <div className="space-y-2.5">
-              {reservations.slice(0, 5).map((r) => (
-                <div key={r.id} className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-ink-50 transition-colors">
-                  <div className="w-10 h-10 rounded-lg bg-accent-50 flex flex-col items-center justify-center shrink-0">
-                    <span className="text-[10px] font-bold text-accent-600 uppercase">{new Date(r.start_time).toLocaleDateString('es-CO', { month: 'short' })}</span>
-                    <span className="text-sm font-bold text-accent-700 leading-none">{new Date(r.start_time).getDate()}</span>
-                  </div>
+        {tickets.length === 0 ? (
+          <EmptyState title="Sin PQRS recientes" />
+        ) : (
+          <div className="space-y-2.5">
+            {tickets.map((t) => {
+              const meta = ticketStatusMeta(t.status);
+              return (
+                <div key={t.id} className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-ink-50 transition-colors cursor-pointer" onClick={() => onNavigate('tickets')}>
+                  <div className={`w-2 h-2 rounded-full ${meta.dot} shrink-0`} />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-ink-800 truncate">{r.resident_name}</p>
-                    <p className="text-xs text-ink-400">{r.common_area?.name} · {new Date(r.start_time).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}</p>
+                    <p className="text-sm font-medium text-ink-800 truncate">{t.subject}</p>
+                    <p className="text-xs text-ink-400">{timeAgo(t.created_at)} · {t.channel}</p>
                   </div>
-                  <Badge color={r.status === 'confirmed' ? 'success' : r.status === 'pending' ? 'warning' : 'ink'}>
-                    {r.status === 'confirmed' ? 'Confirmada' : r.status === 'pending' ? 'Pendiente' : r.status}
-                  </Badge>
+                  <Badge color={meta.color as 'success' | 'warning' | 'danger' | 'accent' | 'ink'}>{meta.label}</Badge>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Complex summary strip */}

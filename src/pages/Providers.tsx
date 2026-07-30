@@ -194,7 +194,7 @@ export function Providers() {
                     href={waLink}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-[#25D366] text-white text-sm font-semibold hover:bg-[#1da851] transition-colors"
+                    className="btn w-full bg-[#25D366] text-white hover:bg-[#1da851] shadow-soft"
                   >
                     <MessageCircle className="w-4 h-4" />
                     Contactar por WhatsApp

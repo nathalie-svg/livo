@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import {
-  LayoutDashboard, Building2, Wallet, CalendarDays, MessageSquare,
+  LayoutDashboard, Building2, Wallet, MessageSquare,
   Megaphone, Smartphone, Settings, Search, Menu, X, ChevronRight,
   Layers, Briefcase, LogOut,
 } from 'lucide-react';
@@ -22,7 +22,6 @@ const navItems: NavItem[] = [
   { id: 'dashboard', label: 'Tablero', icon: LayoutDashboard },
   { id: 'directory', label: 'Directorio', icon: Building2 },
   { id: 'finance', label: 'Cartera', icon: Wallet },
-  { id: 'reservations', label: 'Reservas', icon: CalendarDays },
   { id: 'tickets', label: 'PQRS', icon: MessageSquare },
   { id: 'communications', label: 'Comunicados', icon: Megaphone },
   { id: 'whatsapp', label: 'WhatsApp Bot', icon: Smartphone },
