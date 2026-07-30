@@ -5,7 +5,7 @@ import type { Settings as SettingsType, Complex } from '@/lib/types';
 import { formatCOP } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
 import { LoadingState } from '@/components/ui/Feedback';
-import { isLocalComplex, localGetSettings, localSaveSettings } from '@/lib/localData';
+import { isLocalComplex, localGetSettings, localSaveSettings, localGetComplex, localSaveComplex } from '@/lib/localData';
 
 export function Settings() {
   const [loading, setLoading] = useState(true);
@@ -13,12 +13,14 @@ export function Settings() {
   const [complex, setComplex] = useState<Complex | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [complexSaving, setComplexSaving] = useState(false);
+  const [complexSaved, setComplexSaved] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     if (isLocalComplex(COMPLEX_ID)) {
       setSettings(localGetSettings());
-      setComplex(null);
+      setComplex(localGetComplex());
       setLoading(false);
       return;
     }
@@ -82,6 +84,27 @@ export function Settings() {
     setTimeout(() => setSaved(false), 2000);
   }
 
+  async function saveComplex() {
+    if (!complex) return;
+    setComplexSaving(true);
+    const payload = {
+      name: complex.name,
+      nit: complex.nit,
+      address: complex.address,
+      city: complex.city,
+      admin_name: complex.admin_name,
+      whatsapp_number: complex.whatsapp_number,
+    };
+    if (isLocalComplex(COMPLEX_ID)) {
+      setComplex(localSaveComplex(payload));
+    } else {
+      await supabase.from('complexes').update(payload).eq('id', COMPLEX_ID);
+    }
+    setComplexSaving(false);
+    setComplexSaved(true);
+    setTimeout(() => setComplexSaved(false), 2000);
+  }
+
   if (loading || !settings) return <LoadingState label="Cargando configuración..." />;
 
   return (
@@ -93,15 +116,38 @@ export function Settings() {
 
       {/* Complex info */}
       {complex && (
-        <div className="card p-5">
-          <h3 className="font-semibold text-ink-900 mb-3 flex items-center gap-2"><SettingsIcon className="w-4 h-4 text-ink-400" /> Datos del conjunto</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <InfoRow label="Nombre" value={complex.name} />
-            <InfoRow label="NIT" value={complex.nit} />
-            <InfoRow label="Dirección" value={complex.address} />
-            <InfoRow label="Ciudad" value={complex.city} />
-            <InfoRow label="Administrador" value={complex.admin_name} />
-            <InfoRow label="WhatsApp" value={complex.whatsapp_number} />
+        <div className="card p-5 space-y-4">
+          <h3 className="font-semibold text-ink-900 flex items-center gap-2"><SettingsIcon className="w-4 h-4 text-ink-400" /> Datos del conjunto</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="label">Nombre</label>
+              <input value={complex.name} onChange={(e) => setComplex({ ...complex, name: e.target.value })} className="input" />
+            </div>
+            <div>
+              <label className="label">NIT</label>
+              <input value={complex.nit} onChange={(e) => setComplex({ ...complex, nit: e.target.value })} className="input" />
+            </div>
+            <div>
+              <label className="label">Dirección</label>
+              <input value={complex.address} onChange={(e) => setComplex({ ...complex, address: e.target.value })} className="input" />
+            </div>
+            <div>
+              <label className="label">Ciudad</label>
+              <input value={complex.city} onChange={(e) => setComplex({ ...complex, city: e.target.value })} className="input" />
+            </div>
+            <div>
+              <label className="label">Administrador</label>
+              <input value={complex.admin_name} onChange={(e) => setComplex({ ...complex, admin_name: e.target.value })} className="input" />
+            </div>
+            <div>
+              <label className="label">WhatsApp</label>
+              <input value={complex.whatsapp_number} onChange={(e) => setComplex({ ...complex, whatsapp_number: e.target.value })} className="input" />
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <Button onClick={saveComplex} disabled={complexSaving}>
+              {complexSaved ? <><Check className="w-4 h-4" /> Guardado</> : complexSaving ? 'Guardando...' : <><Save className="w-4 h-4" /> Guardar cambios</>}
+            </Button>
           </div>
         </div>
       )}
@@ -219,15 +265,6 @@ export function Settings() {
           />
         </div>
       </div>
-    </div>
-  );
-}
-
-function InfoRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <p className="text-xs text-ink-400 font-medium uppercase tracking-wide">{label}</p>
-      <p className="text-sm text-ink-800 font-medium">{value}</p>
     </div>
   );
 }
