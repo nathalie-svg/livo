@@ -38,6 +38,7 @@ export interface Unit {
   floor: number;
   area: number;
   coefficient: number;
+  payer_role: 'owner' | 'tenant';
   tower?: Tower;
 }
 

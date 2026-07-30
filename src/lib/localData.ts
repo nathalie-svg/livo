@@ -90,6 +90,7 @@ export function localCreateUnit(towerId: string, internalId: string, floor: numb
     floor,
     area,
     coefficient: 0.0035,
+    payer_role: 'owner',
   };
   store.units.push(unit);
   writeStore(store);
