@@ -5,6 +5,7 @@ import type { Settings as SettingsType, Complex } from '@/lib/types';
 import { formatCOP } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
 import { LoadingState } from '@/components/ui/Feedback';
+import { isLocalComplex, localGetSettings, localSaveSettings } from '@/lib/localData';
 
 export function Settings() {
   const [loading, setLoading] = useState(true);
@@ -15,6 +16,12 @@ export function Settings() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    if (isLocalComplex(COMPLEX_ID)) {
+      setSettings(localGetSettings());
+      setComplex(null);
+      setLoading(false);
+      return;
+    }
     const [sRes, cRes] = await Promise.all([
       supabase.from('settings').select('*').eq('complex_id', COMPLEX_ID).maybeSingle(),
       supabase.from('complexes').select('*').eq('id', COMPLEX_ID).maybeSingle(),
@@ -40,6 +47,21 @@ export function Settings() {
   async function save() {
     if (!settings) return;
     setSaving(true);
+    if (isLocalComplex(COMPLEX_ID)) {
+      setSettings(localSaveSettings({
+        mora_rate_annual: settings.mora_rate_annual,
+        ordinary_fee: settings.ordinary_fee,
+        due_day: settings.due_day,
+        pronto_pago_enabled: settings.pronto_pago_enabled,
+        pronto_pago_discount: settings.pronto_pago_discount,
+        pronto_pago_days: settings.pronto_pago_days,
+        payment_gateway: settings.payment_gateway,
+      }));
+      setSaving(false);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+      return;
+    }
     const { data } = await supabase.from('settings').upsert({
       complex_id: COMPLEX_ID,
       mora_rate_annual: settings.mora_rate_annual,
