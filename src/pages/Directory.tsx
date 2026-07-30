@@ -1,12 +1,13 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
   Building2, Search, User, Phone, Mail, CreditCard, Car, PawPrint,
-  ChevronRight, Home, Users, ArrowLeft, Send, Link2, CheckCircle2,
-  Upload, FileSpreadsheet, AlertCircle, Loader2,
+  ChevronRight, ChevronLeft, Home, Users, ArrowLeft, Send, Link2, CheckCircle2,
+  Upload, FileSpreadsheet, AlertCircle, Loader2, Download,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { supabase, COMPLEX_ID } from '@/lib/supabase';
-import type { Unit, Resident, Vehicle, Pet, Invoice, Payment, Tower, Settings as SettingsType } from '@/lib/types';
-import { calculateMoraInterest, formatCOP, formatDate, initials, invoiceStatusMeta, monthName, paymentMethodLabel } from '@/lib/format';
+import type { Unit, Resident, Vehicle, Pet, Invoice, InvoiceItem, Payment, Tower, Settings as SettingsType } from '@/lib/types';
+import { calculateMoraInterest, formatCOP, initials, invoiceStatusMeta, monthName, paymentMethodLabel } from '@/lib/format';
 import { Badge } from '@/components/ui/Badge';
 import { LoadingState, EmptyState } from '@/components/ui/Feedback';
 import { Modal } from '@/components/ui/Modal';
@@ -25,7 +26,7 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
   const [search, setSearch] = useState('');
   const [towerFilter, setTowerFilter] = useState<string>('all');
   const [towers, setTowers] = useState<Tower[]>([]);
-  const [selectedUnit, setSelectedUnit] = useState<(Unit & { tower: Tower; residents: Resident[]; vehicles: Vehicle[]; pets: Pet[]; invoices: Invoice[] }) | null>(null);
+  const [selectedUnit, setSelectedUnit] = useState<(Unit & { tower: Tower; residents: Resident[]; vehicles: Vehicle[]; pets: Pet[]; invoices: (Invoice & { items: InvoiceItem[] })[] }) | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [bulkModal, setBulkModal] = useState(false);
   const [bulkStep, setBulkStep] = useState<'upload' | 'preview' | 'processing' | 'done'>('upload');
@@ -72,10 +73,10 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
     setDetailLoading(true);
     const { data } = await supabase
       .from('units')
-      .select('*, tower:towers(*), residents(*), vehicles(*), pets(*), invoices(*)')
+      .select('*, tower:towers(*), residents(*), vehicles(*), pets(*), invoices(*, items:invoice_items(*))')
       .eq('id', unitId)
       .maybeSingle();
-    if (data) setSelectedUnit(data as unknown as (Unit & { tower: Tower; residents: Resident[]; vehicles: Vehicle[]; pets: Pet[]; invoices: Invoice[] }) | null);
+    if (data) setSelectedUnit(data as unknown as (Unit & { tower: Tower; residents: Resident[]; vehicles: Vehicle[]; pets: Pet[]; invoices: (Invoice & { items: InvoiceItem[] })[] }) | null);
     setDetailLoading(false);
   }
 
@@ -526,7 +527,7 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
 }
 
 function UnitDetail({ unit, settings, onBack, onRefresh }: {
-  unit: Unit & { tower: Tower; residents: Resident[]; vehicles: Vehicle[]; pets: Pet[]; invoices: Invoice[] };
+  unit: Unit & { tower: Tower; residents: Resident[]; vehicles: Vehicle[]; pets: Pet[]; invoices: (Invoice & { items: InvoiceItem[] })[] };
   settings: SettingsType | null;
   onBack: () => void;
   onRefresh: () => void;
@@ -536,6 +537,9 @@ function UnitDetail({ unit, settings, onBack, onRefresh }: {
   const [costSent, setCostSent] = useState(false);
   const [payerPhone, setPayerPhone] = useState('');
   const [payerEmail, setPayerEmail] = useState('');
+  const [activeTab, setActiveTab] = useState<'info' | 'payments'>('info');
+  const [pageSize, setPageSize] = useState(15);
+  const [page, setPage] = useState(1);
 
   const owner = unit.residents.find((r) => r.role === 'owner' && r.is_primary);
   const tenant = unit.residents.find((r) => r.role === 'tenant');
@@ -550,6 +554,49 @@ function UnitDetail({ unit, settings, onBack, onRefresh }: {
     ? calculateMoraInterest(Number(currentInvoice.balance), currentInvoice.due_date, settings.mora_rate_annual)
     : 0;
   const cobroAmount = currentInvoice ? Number(currentInvoice.balance) + moraInterest : 0;
+
+  const totalPages = Math.max(1, Math.ceil(sortedInvoices.length / pageSize));
+  const pagedInvoices = sortedInvoices.slice((page - 1) * pageSize, page * pageSize);
+
+  function invoiceCuotaBase(inv: Invoice & { items: InvoiceItem[] }): number {
+    return (inv.items || []).filter((i) => i.kind === 'ordinary').reduce((sum, i) => sum + Number(i.amount), 0);
+  }
+
+  function invoiceExtras(inv: Invoice & { items: InvoiceItem[] }): { total: number; concept: string | null } {
+    const extraItems = (inv.items || []).filter((i) => i.kind !== 'ordinary');
+    const total = extraItems.reduce((sum, i) => sum + Number(i.amount), 0);
+    const concept = extraItems.length === 1 ? extraItems[0].concept : null;
+    return { total, concept };
+  }
+
+  function downloadPaymentHistory() {
+    const headers = ['Mes', 'Cuota Base', 'Extras y Multas', 'Descuento Pronto Pago', 'Intereses Mora', 'Total Cobrado', 'Pagado', 'Estado'];
+    const rows = sortedInvoices.map((inv) => {
+      const extras = invoiceExtras(inv);
+      return [
+        `${monthName(inv.period_month)} ${inv.period_year}`,
+        invoiceCuotaBase(inv),
+        extras.total,
+        -Number(inv.discount_applied),
+        Number(inv.interest_applied),
+        Number(inv.total),
+        Number(inv.amount_paid),
+        invoiceStatusMeta(inv.status).label,
+      ];
+    });
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    ws['!cols'] = headers.map((h) => ({ wch: Math.max(h.length + 2, 16) }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Historial de pagos');
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Historial_pagos_Apt${unit.internal_id}_${unit.tower?.name || ''}.xlsx`.replace(/\s+/g, '_');
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   function openCostModal() {
     setPayerPhone(payer?.phone || '');
@@ -592,103 +639,170 @@ function UnitDetail({ unit, settings, onBack, onRefresh }: {
         </div>
       </div>
 
-      {/* Residents */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {owner && (
-          <ResidentCard resident={owner} role="Propietario" roleColor="brand" description="Recibe avisos legales, asambleas y cuotas extraordinarias" />
-        )}
-        {tenant && (
-          <ResidentCard resident={tenant} role="Arrendatario" roleColor="accent" description="Recibe notificaciones del día a día, reparaciones y multas" />
-        )}
+      <div className="flex gap-2">
+        <button
+          onClick={() => setActiveTab('info')}
+          className={`px-4 py-2.5 rounded-xl text-sm font-medium transition-colors ${activeTab === 'info' ? 'bg-brand-600 text-white' : 'bg-white border border-ink-200 text-ink-600 hover:bg-ink-50'}`}
+        >
+          Datos del inmueble
+        </button>
+        <button
+          onClick={() => setActiveTab('payments')}
+          className={`px-4 py-2.5 rounded-xl text-sm font-medium transition-colors ${activeTab === 'payments' ? 'bg-brand-600 text-white' : 'bg-white border border-ink-200 text-ink-600 hover:bg-ink-50'}`}
+        >
+          Historial de pagos
+        </button>
       </div>
 
-      {/* Other residents */}
-      {otherResidents.length > 0 && (
-        <div className="card p-5">
-          <h3 className="font-semibold text-ink-900 mb-3">Otros residentes</h3>
-          <div className="space-y-2">
-            {otherResidents.map((r) => (
-              <div key={r.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-ink-50">
-                <div className="w-8 h-8 rounded-lg bg-ink-100 flex items-center justify-center text-xs font-bold text-ink-600">{initials(r.full_name)}</div>
-                <span className="text-sm font-medium text-ink-700">{r.full_name}</span>
-                <span className="text-xs text-ink-400 ml-auto">{r.phone}</span>
-              </div>
-            ))}
+      {activeTab === 'info' && (
+        <>
+          {/* Residents */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {owner && (
+              <ResidentCard resident={owner} role="Propietario" roleColor="brand" description="Recibe avisos legales, asambleas y cuotas extraordinarias" />
+            )}
+            {tenant && (
+              <ResidentCard resident={tenant} role="Arrendatario" roleColor="accent" description="Recibe notificaciones del día a día, reparaciones y multas" />
+            )}
           </div>
-        </div>
+
+          {/* Other residents */}
+          {otherResidents.length > 0 && (
+            <div className="card p-5">
+              <h3 className="font-semibold text-ink-900 mb-3">Otros residentes</h3>
+              <div className="space-y-2">
+                {otherResidents.map((r) => (
+                  <div key={r.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-ink-50">
+                    <div className="w-8 h-8 rounded-lg bg-ink-100 flex items-center justify-center text-xs font-bold text-ink-600">{initials(r.full_name)}</div>
+                    <span className="text-sm font-medium text-ink-700">{r.full_name}</span>
+                    <span className="text-xs text-ink-400 ml-auto">{r.phone}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Vehicles + Pets */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="card p-5">
+              <h3 className="font-semibold text-ink-900 mb-3 flex items-center gap-2"><Car className="w-4 h-4 text-ink-400" /> Vehículos ({unit.vehicles.length})</h3>
+              {unit.vehicles.length === 0 ? (
+                <p className="text-sm text-ink-400">Sin vehículos registrados</p>
+              ) : (
+                <div className="space-y-2">
+                  {unit.vehicles.map((v) => (
+                    <div key={v.id} className="flex items-center gap-3 p-2.5 rounded-xl bg-ink-50">
+                      <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center">
+                        <Car className="w-5 h-5 text-ink-500" />
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-sm font-semibold text-ink-800">{v.brand} · {v.color}</p>
+                        <p className="text-xs text-ink-400 font-mono">{v.plate}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="card p-5">
+              <h3 className="font-semibold text-ink-900 mb-3 flex items-center gap-2"><PawPrint className="w-4 h-4 text-ink-400" /> Mascotas ({unit.pets.length})</h3>
+              {unit.pets.length === 0 ? (
+                <p className="text-sm text-ink-400">Sin mascotas registradas</p>
+              ) : (
+                <div className="space-y-2">
+                  {unit.pets.map((p) => (
+                    <div key={p.id} className="flex items-center gap-3 p-2.5 rounded-xl bg-ink-50">
+                      <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center">
+                        <PawPrint className="w-5 h-5 text-ink-500" />
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-sm font-semibold text-ink-800">{p.name}</p>
+                        <p className="text-xs text-ink-400">{p.breed}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
       )}
 
-      {/* Vehicles + Pets */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {activeTab === 'payments' && (
         <div className="card p-5">
-          <h3 className="font-semibold text-ink-900 mb-3 flex items-center gap-2"><Car className="w-4 h-4 text-ink-400" /> Vehículos ({unit.vehicles.length})</h3>
-          {unit.vehicles.length === 0 ? (
-            <p className="text-sm text-ink-400">Sin vehículos registrados</p>
-          ) : (
-            <div className="space-y-2">
-              {unit.vehicles.map((v) => (
-                <div key={v.id} className="flex items-center gap-3 p-2.5 rounded-xl bg-ink-50">
-                  <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center">
-                    <Car className="w-5 h-5 text-ink-500" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-semibold text-ink-800">{v.brand} · {v.color}</p>
-                    <p className="text-xs text-ink-400 font-mono">{v.plate}</p>
-                  </div>
-                </div>
-              ))}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <h3 className="font-semibold text-ink-900">Historial de pagos</h3>
+            <div className="flex items-center gap-3">
+              <label className="flex items-center gap-2 text-xs text-ink-500">
+                Filas por página
+                <select
+                  value={pageSize}
+                  onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+                  className="input !w-auto !py-1.5 text-xs"
+                >
+                  {[5, 15, 25, 35, 45, 50].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+              <Button variant="secondary" size="sm" onClick={downloadPaymentHistory} disabled={sortedInvoices.length === 0}>
+                <Download className="w-4 h-4" /> Descargar Excel
+              </Button>
             </div>
-          )}
-        </div>
-        <div className="card p-5">
-          <h3 className="font-semibold text-ink-900 mb-3 flex items-center gap-2"><PawPrint className="w-4 h-4 text-ink-400" /> Mascotas ({unit.pets.length})</h3>
-          {unit.pets.length === 0 ? (
-            <p className="text-sm text-ink-400">Sin mascotas registradas</p>
-          ) : (
-            <div className="space-y-2">
-              {unit.pets.map((p) => (
-                <div key={p.id} className="flex items-center gap-3 p-2.5 rounded-xl bg-ink-50">
-                  <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center">
-                    <PawPrint className="w-5 h-5 text-ink-500" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-semibold text-ink-800">{p.name}</p>
-                    <p className="text-xs text-ink-400">{p.breed}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Payment history */}
-      <div className="card p-5">
-        <h3 className="font-semibold text-ink-900 mb-4">Historial de pagos</h3>
-        {sortedInvoices.length === 0 ? (
-          <EmptyState title="Sin historial de pagos" />
-        ) : (
-          <div className="space-y-2">
-            {sortedInvoices.map((inv) => {
-              const meta = invoiceStatusMeta(inv.status);
-              return (
-                <div key={inv.id} className="flex items-center gap-3 p-3 rounded-xl hover:bg-ink-50 transition-colors">
-                  <div className={`w-2.5 h-2.5 rounded-full ${meta.dot} shrink-0`} />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-ink-800">{monthName(inv.period_month)} {inv.period_year}</p>
-                    <p className="text-xs text-ink-400">Vence {formatDate(inv.due_date)}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-semibold text-ink-900 tabular">{formatCOP(inv.total)}</p>
-                    <p className="text-xs text-ink-400 tabular">{inv.amount_paid > 0 ? `Pagado ${formatCOP(inv.amount_paid)}` : 'Sin pagos'}</p>
-                  </div>
-                  <Badge color={meta.color as 'success' | 'warning' | 'danger' | 'accent' | 'ink'}>{meta.label}</Badge>
-                </div>
-              );
-            })}
           </div>
-        )}
-      </div>
+
+          {sortedInvoices.length === 0 ? (
+            <EmptyState title="Sin historial de pagos" />
+          ) : (
+            <>
+              <div className="overflow-x-auto scrollbar-thin">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-ink-100">
+                      <th className="text-left font-semibold text-ink-500 px-3 py-2">Mes</th>
+                      <th className="text-right font-semibold text-ink-500 px-3 py-2">Cuota Base</th>
+                      <th className="text-right font-semibold text-ink-500 px-3 py-2">Extras y Multas</th>
+                      <th className="text-right font-semibold text-ink-500 px-3 py-2">Descuento Pronto Pago</th>
+                      <th className="text-right font-semibold text-ink-500 px-3 py-2">Intereses Mora</th>
+                      <th className="text-right font-semibold text-ink-500 px-3 py-2">Total Cobrado</th>
+                      <th className="text-right font-semibold text-ink-500 px-3 py-2">Pagado</th>
+                      <th className="text-center font-semibold text-ink-500 px-3 py-2">Estado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedInvoices.map((inv) => {
+                      const meta = invoiceStatusMeta(inv.status);
+                      const extras = invoiceExtras(inv);
+                      return (
+                        <tr key={inv.id} className="border-b border-ink-50">
+                          <td className="px-3 py-2.5 text-ink-800 font-medium">{monthName(inv.period_month)} {inv.period_year}</td>
+                          <td className="px-3 py-2.5 text-right tabular text-ink-700">{formatCOP(invoiceCuotaBase(inv))}</td>
+                          <td className="px-3 py-2.5 text-right tabular text-ink-700">
+                            {formatCOP(extras.total)}
+                            {extras.concept && <span className="block text-[10px] text-ink-400">{extras.concept}</span>}
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular text-success-600">{Number(inv.discount_applied) > 0 ? `-${formatCOP(inv.discount_applied)}` : formatCOP(0)}</td>
+                          <td className="px-3 py-2.5 text-right tabular text-danger-600">{Number(inv.interest_applied) > 0 ? `+${formatCOP(inv.interest_applied)}` : formatCOP(0)}</td>
+                          <td className="px-3 py-2.5 text-right tabular font-semibold text-ink-900">{formatCOP(inv.total)}</td>
+                          <td className="px-3 py-2.5 text-right tabular text-ink-700">{formatCOP(inv.amount_paid)}</td>
+                          <td className="px-3 py-2.5 text-center"><Badge color={meta.color as 'success' | 'warning' | 'danger' | 'accent' | 'ink'}>{meta.label}</Badge></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {sortedInvoices.length > pageSize && (
+                <div className="flex items-center justify-between mt-4 pt-3 border-t border-ink-100">
+                  <p className="text-xs text-ink-400">Página {page} de {totalPages}</p>
+                  <div className="flex items-center gap-2">
+                    <Button variant="secondary" size="sm" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}><ChevronLeft className="w-4 h-4" /></Button>
+                    <Button variant="secondary" size="sm" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}><ChevronRight className="w-4 h-4" /></Button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       <Modal
         open={costModal}
