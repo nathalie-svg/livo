@@ -4,6 +4,7 @@ import {
   Check, ChevronDown, ChevronRight, Layers,
 } from 'lucide-react';
 import { supabase, COMPLEX_ID } from '@/lib/supabase';
+import { isLocalComplex, localGetTowers, localUnitCount, localGetSettings, localGetUnits, localCreateTower, localUpdateTower, localDeleteTower, localCreateUnit, localSaveSettings } from '@/lib/localData';
 import type { Tower, Unit, Settings as SettingsType } from '@/lib/types';
 import { formatUnitName } from '@/lib/format';
 import { Badge } from '@/components/ui/Badge';
@@ -25,6 +26,13 @@ export function Structure() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    if (isLocalComplex(COMPLEX_ID)) {
+      const towerList = localGetTowers();
+      setTowers(towerList.map((t) => ({ ...t, unit_count: localUnitCount(t.id) })));
+      setSettings(localGetSettings());
+      setLoading(false);
+      return;
+    }
     const [tRes, sRes] = await Promise.all([
       supabase.from('towers').select('*').eq('complex_id', COMPLEX_ID).order('name'),
       supabase.from('settings').select('*').eq('complex_id', COMPLEX_ID).maybeSingle(),
@@ -49,6 +57,11 @@ export function Structure() {
 
   async function loadUnits(towerId: string) {
     setUnitsLoading(true);
+    if (isLocalComplex(COMPLEX_ID)) {
+      setTowerUnits(localGetUnits(towerId));
+      setUnitsLoading(false);
+      return;
+    }
     const { data } = await supabase
       .from('units')
       .select('*')
@@ -59,6 +72,13 @@ export function Structure() {
   }
 
   async function saveTower(name: string, floors: number, editingId?: string) {
+    if (isLocalComplex(COMPLEX_ID)) {
+      if (editingId) localUpdateTower(editingId, name, floors);
+      else localCreateTower(name, floors);
+      setTowerModal({ open: false });
+      load();
+      return;
+    }
     if (editingId) {
       await supabase.from('towers').update({ name, floors }).eq('id', editingId);
     } else {
@@ -69,6 +89,13 @@ export function Structure() {
   }
 
   async function saveUnit(towerId: string, internalId: string, floor: number, area: number) {
+    if (isLocalComplex(COMPLEX_ID)) {
+      localCreateUnit(towerId, internalId, floor, area);
+      setUnitModal({ open: false });
+      loadUnits(towerId);
+      load();
+      return;
+    }
     await supabase.from('units').insert({
       tower_id: towerId,
       complex_id: COMPLEX_ID,
@@ -83,6 +110,13 @@ export function Structure() {
   }
 
   async function deleteTower(towerId: string) {
+    if (isLocalComplex(COMPLEX_ID)) {
+      localDeleteTower(towerId);
+      setDeleteConfirm(null);
+      setExpandedTower(null);
+      load();
+      return;
+    }
     await supabase.from('towers').delete().eq('id', towerId);
     setDeleteConfirm(null);
     setExpandedTower(null);
@@ -90,6 +124,11 @@ export function Structure() {
   }
 
   async function savePattern(pattern: string) {
+    if (isLocalComplex(COMPLEX_ID)) {
+      setSettings(localSaveSettings({ nomenclature_pattern: pattern }));
+      setPatternModal(false);
+      return;
+    }
     const { data } = await supabase.from('settings').upsert(
       { complex_id: COMPLEX_ID, nomenclature_pattern: pattern },
       { onConflict: 'complex_id' }
