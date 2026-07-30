@@ -5,11 +5,12 @@ import {
   Layers, Briefcase, LogOut,
 } from 'lucide-react';
 import { Spotlight, type SpotlightResult } from './Spotlight';
+import { initials } from '@/lib/format';
 
 export type Page =
   | 'dashboard' | 'directory' | 'finance' | 'reservations'
   | 'tickets' | 'communications' | 'whatsapp' | 'settings'
-  | 'structure' | 'providers';
+  | 'structure' | 'providers' | 'profile';
 
 interface NavItem {
   id: Page;
@@ -32,6 +33,7 @@ const navItems: NavItem[] = [
 
 interface LayoutProps {
   current: Page;
+  displayName: string;
   onNavigate: (page: Page) => void;
   children: ReactNode;
   badgeCounts?: Partial<Record<Page, number>>;
@@ -39,7 +41,7 @@ interface LayoutProps {
   onLogout: () => void;
 }
 
-export function Layout({ current, onNavigate, children, badgeCounts, onSpotlightSelect, onLogout }: LayoutProps) {
+export function Layout({ current, displayName, onNavigate, children, badgeCounts, onSpotlightSelect, onLogout }: LayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
 
@@ -104,15 +106,18 @@ export function Layout({ current, onNavigate, children, badgeCounts, onSpotlight
 
         {/* User card */}
         <div className="p-3 border-t border-ink-100 shrink-0 space-y-2">
-          <div className="flex items-center gap-3 px-2 py-2 rounded-xl bg-ink-50">
-            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-accent-400 to-accent-600 flex items-center justify-center text-white text-sm font-bold">
-              MR
+          <button
+            onClick={() => onNavigate('profile')}
+            className={`w-full flex items-center gap-3 px-2 py-2 rounded-xl transition-colors ${current === 'profile' ? 'bg-brand-50' : 'bg-ink-50 hover:bg-ink-100'}`}
+          >
+            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-accent-400 to-accent-600 flex items-center justify-center text-white text-sm font-bold shrink-0">
+              {initials(displayName)}
             </div>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-ink-800 truncate">María C. Rodríguez</p>
+            <div className="min-w-0 text-left">
+              <p className="text-sm font-semibold text-ink-800 truncate">{displayName}</p>
               <p className="text-xs text-ink-400 truncate">Administradora</p>
             </div>
-          </div>
+          </button>
           <button
             onClick={onLogout}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-ink-500 hover:bg-ink-50 hover:text-danger-600 transition-colors"

@@ -12,8 +12,9 @@ import { WhatsAppBot } from '@/pages/WhatsAppBot';
 import { Settings } from '@/pages/Settings';
 import { Structure } from '@/pages/Structure';
 import { Providers } from '@/pages/Providers';
+import { Profile } from '@/pages/Profile';
 import { supabase, setComplexId } from '@/lib/supabase';
-import { DEMO_ACCOUNTS, type DemoAccount } from '@/lib/auth';
+import { DEMO_ACCOUNTS, type DemoAccount, getDisplayName, setDisplayName } from '@/lib/auth';
 
 const SESSION_KEY = 'livo_session';
 
@@ -26,6 +27,7 @@ function restoreSession(): DemoAccount | null {
 
 function App() {
   const [session, setSession] = useState<DemoAccount | null>(restoreSession);
+  const [displayName, setDisplayNameState] = useState(() => session ? getDisplayName(session.email) : '');
   const [page, setPage] = useState<Page>('dashboard');
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [badgeCounts, setBadgeCounts] = useState<Partial<Record<Page, number>>>({});
@@ -42,11 +44,13 @@ function App() {
     setComplexId(account.complexId);
     sessionStorage.setItem(SESSION_KEY, account.email);
     setSession(account);
+    setDisplayNameState(getDisplayName(account.email));
   }
 
   function handleLogout() {
     sessionStorage.removeItem(SESSION_KEY);
     setSession(null);
+    setDisplayNameState('');
     setPage('dashboard');
     setSelectedUnitId(null);
   }
@@ -70,6 +74,7 @@ function App() {
   return (
     <Layout
       current={page}
+      displayName={displayName}
       onNavigate={handleNavigate}
       badgeCounts={badgeCounts}
       onSpotlightSelect={handleSpotlightSelect}
@@ -85,6 +90,7 @@ function App() {
       {page === 'providers' && <Providers />}
       {page === 'structure' && <Structure />}
       {page === 'settings' && <Settings />}
+      {page === 'profile' && <Profile email={session.email} displayName={displayName} onDisplayNameChange={(name) => { setDisplayName(session.email, name); setDisplayNameState(name); }} />}
     </Layout>
   );
 }
