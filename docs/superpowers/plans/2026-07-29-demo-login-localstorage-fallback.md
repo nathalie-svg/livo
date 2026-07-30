@@ -809,3 +809,124 @@ Run: `npm run typecheck && npm run lint`
 Expected: typecheck clean; lint shows only the same pre-existing unrelated errors documented in the original plan's history, nothing new.
 
 No commit for this task — it's a verification pass, not a code change.
+
+---
+
+### Task 6: Fix additional cross-complex leaks found during Task 5's manual verification
+
+**Discovery context:** while manually verifying the empty account in a real browser (Task 5, Step 2), the Dashboard showed "123 Residentes" and the seeded account's actual birthday-party reservations — data that should not exist for a brand-new complex. This is the same class of bug fixed for `Reservations.tsx`/`WhatsAppBot.tsx` in the original plan's Tasks 9-10, but in three call sites that plan never audited: `Dashboard.tsx` has its own separate, unfiltered `reservations` and `residents` queries; `App.tsx`'s pending-reservations badge count has the same gap; and `Spotlight.tsx` (the ⌘K global search) queries `units` and `residents` with no complex filter at all — the most serious of the three, since it's a discoverable, actively-advertised feature that would let the empty account browse into the seeded account's real unit/resident data by typing a search term, not just see a wrong number on a stat tile.
+
+`residents` has no `complex_id` column (confirmed in `supabase/migrations/20260727205607_livo_schema_v1.sql:112-122` — only `unit_id NOT NULL REFERENCES units(id)`), so it must be scoped via a join through `units`, same technique Task 10 used for `whatsapp_logs`. `units` has a direct `complex_id` column. `reservations` is scoped via its `common_area_id` FK to `common_areas`, which does have `complex_id` — same technique Task 9 used, but here applied via an inline `!inner` join filter (simpler than Task 9's two-step fetch, appropriate here since neither call site needs the list of common areas for anything else).
+
+**Files:**
+- Modify: `src/pages/Dashboard.tsx:25-42` (the data-loading `useEffect`)
+- Modify: `src/App.tsx:36-39` (the badge-count `Promise.all`)
+- Modify: `src/components/Spotlight.tsx:3` (import), and the search `Promise.all` block (find it by searching the file for `.from('units')` and `.from('residents')` inside the debounced search `useEffect` — it's the only such block in the file)
+
+**Interfaces:** none new — this task only tightens existing query filters, no new exports.
+
+- [ ] **Step 1: Fix `src/pages/Dashboard.tsx`**
+
+Change:
+```tsx
+      const [invRes, ticketRes, resRes, unitRes, residentRes] = await Promise.all([
+        supabase.from('invoices').select('*').eq('complex_id', COMPLEX_ID),
+        supabase.from('tickets').select('*').eq('complex_id', COMPLEX_ID).order('created_at', { ascending: false }).limit(5),
+        supabase.from('reservations').select('*, common_area:common_areas(*), unit:units(*)').order('start_time', { ascending: true }).limit(5),
+        supabase.from('units').select('id', { count: 'exact', head: true }).eq('complex_id', COMPLEX_ID),
+        supabase.from('residents').select('id', { count: 'exact', head: true }),
+      ]);
+```
+to:
+```tsx
+      const [invRes, ticketRes, resRes, unitRes, residentRes] = await Promise.all([
+        supabase.from('invoices').select('*').eq('complex_id', COMPLEX_ID),
+        supabase.from('tickets').select('*').eq('complex_id', COMPLEX_ID).order('created_at', { ascending: false }).limit(5),
+        supabase.from('reservations').select('*, common_area:common_areas!inner(*), unit:units(*)').eq('common_area.complex_id', COMPLEX_ID).order('start_time', { ascending: true }).limit(5),
+        supabase.from('units').select('id', { count: 'exact', head: true }).eq('complex_id', COMPLEX_ID),
+        supabase.from('residents').select('id, unit:units!inner(complex_id)', { count: 'exact', head: true }).eq('unit.complex_id', COMPLEX_ID),
+      ]);
+```
+
+Nothing else in this file changes — `setInvoices`/`setTickets`/`setReservations`/`setUnitCount`/`setResidentCount` and everything below stay exactly as they are.
+
+- [ ] **Step 2: Fix `src/App.tsx`**
+
+Change:
+```tsx
+      const [newTickets, pendingRes] = await Promise.all([
+        supabase.from('tickets').select('id', { count: 'exact', head: true }).eq('complex_id', session.complexId).eq('status', 'new'),
+        supabase.from('reservations').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+      ]);
+```
+to:
+```tsx
+      const [newTickets, pendingRes] = await Promise.all([
+        supabase.from('tickets').select('id', { count: 'exact', head: true }).eq('complex_id', session.complexId).eq('status', 'new'),
+        supabase.from('reservations').select('id, common_area:common_areas!inner(complex_id)', { count: 'exact', head: true }).eq('status', 'pending').eq('common_area.complex_id', session.complexId),
+      ]);
+```
+
+Note this file already has `if (!session) return;` guarding this effect (from the original plan's Task 5) — leave that untouched, this change is only inside the `Promise.all`.
+
+- [ ] **Step 3: Fix `src/components/Spotlight.tsx`**
+
+Change the import:
+```tsx
+import { supabase } from '@/lib/supabase';
+```
+to:
+```tsx
+import { supabase, COMPLEX_ID } from '@/lib/supabase';
+```
+
+Change the search query block:
+```tsx
+      const [units, residents] = await Promise.all([
+        supabase
+          .from('units')
+          .select('id, internal_id, floor, tower:towers(name)')
+          .ilike('internal_id', `%${q}%`)
+          .limit(10),
+        supabase
+          .from('residents')
+          .select('id, full_name, document_id, phone, role, unit:units(id, internal_id, tower:towers(name))')
+          .or(`full_name.ilike.%${q}%,document_id.ilike.%${q}%`)
+          .limit(10),
+      ]);
+```
+to:
+```tsx
+      const [units, residents] = await Promise.all([
+        supabase
+          .from('units')
+          .select('id, internal_id, floor, tower:towers(name)')
+          .eq('complex_id', COMPLEX_ID)
+          .ilike('internal_id', `%${q}%`)
+          .limit(10),
+        supabase
+          .from('residents')
+          .select('id, full_name, document_id, phone, role, unit:units!inner(id, internal_id, tower:towers(name), complex_id)')
+          .eq('unit.complex_id', COMPLEX_ID)
+          .or(`full_name.ilike.%${q}%,document_id.ilike.%${q}%`)
+          .limit(10),
+      ]);
+```
+
+The rest of the function (the `.map()` calls building `unitResults`/`residentResults`) stays unchanged — adding `complex_id` to the `unit:units!inner(...)` embed doesn't break the existing `r.unit?.id`/`r.unit?.internal_id` accesses, it just adds one more field to an object that code doesn't read.
+
+- [ ] **Step 4: Verify**
+
+Run: `npm run typecheck && npx eslint src/pages/Dashboard.tsx src/App.tsx src/components/Spotlight.tsx`
+Expected: no errors.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/pages/Dashboard.tsx src/App.tsx src/components/Spotlight.tsx
+git commit -m "Fix cross-complex data leaks in Dashboard, badge counts, and global search"
+```
+
+- [ ] **Step 6: Re-verify manually**
+
+Repeat Task 5, Step 2 in the browser (log in as `admin1@livo.com`): confirm the Dashboard now shows 0 residents and no reservations, and that pressing ⌘K and searching for anything returns no results. Then log back into `admin@livo.com` and confirm the Dashboard/⌘K search still show its real data unchanged.
