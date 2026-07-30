@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { MessageSquare, Search, ChevronLeft } from 'lucide-react';
+import { MessageSquare, Search, ChevronLeft, Send } from 'lucide-react';
 import { supabase, COMPLEX_ID } from '@/lib/supabase';
 import type { Ticket, Unit } from '@/lib/types';
 import { ticketStatusMeta, ticketCategoryMeta, priorityMeta, timeAgo, initials } from '@/lib/format';
@@ -8,6 +8,11 @@ import { LoadingState, EmptyState } from '@/components/ui/Feedback';
 
 type TicketWithUnit = Ticket & { unit: Unit };
 
+interface Reply {
+  text: string;
+  time: string;
+}
+
 const STATUS_OPTIONS = ['new', 'in_progress', 'resolved', 'closed'] as const;
 
 export function Tickets() {
@@ -15,6 +20,8 @@ export function Tickets() {
   const [tickets, setTickets] = useState<TicketWithUnit[]>([]);
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [replies, setReplies] = useState<Record<string, Reply[]>>({});
+  const [replyDraft, setReplyDraft] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -32,6 +39,16 @@ export function Tickets() {
   async function updateStatus(ticketId: string, status: string) {
     await supabase.from('tickets').update({ status }).eq('id', ticketId);
     setTickets((prev) => prev.map((t) => t.id === ticketId ? { ...t, status: status as Ticket['status'] } : t));
+  }
+
+  function sendReply(ticketId: string) {
+    if (!replyDraft.trim()) return;
+    const now = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+    setReplies((prev) => ({
+      ...prev,
+      [ticketId]: [...(prev[ticketId] || []), { text: replyDraft, time: now }],
+    }));
+    setReplyDraft('');
   }
 
   const filtered = tickets.filter((t) => {
@@ -124,8 +141,38 @@ export function Tickets() {
                 </select>
               </div>
 
-              <div className="flex-1 overflow-y-auto scrollbar-thin p-4 bg-ink-50/50">
-                <p className="text-xs text-ink-400 italic">Hilo de conversación pendiente (Task 2).</p>
+              <div className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-3 bg-ink-50/50">
+                <div className="flex justify-start">
+                  <div className="max-w-[80%] rounded-2xl rounded-bl-md px-3.5 py-2.5 bg-white shadow-sm">
+                    <p className="text-sm text-ink-800 whitespace-pre-wrap">{selected.description}</p>
+                    <p className="text-[10px] text-ink-400 text-right mt-1">{timeAgo(selected.created_at)}</p>
+                  </div>
+                </div>
+                {(replies[selected.id] || []).map((r, i) => (
+                  <div key={i} className="flex justify-end">
+                    <div className="max-w-[80%] rounded-2xl rounded-br-md px-3.5 py-2.5 bg-brand-600 text-white shadow-sm">
+                      <p className="text-sm whitespace-pre-wrap">{r.text}</p>
+                      <p className="text-[10px] text-white/70 text-right mt-1">{r.time}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="p-3 border-t border-ink-100 shrink-0 flex items-center gap-2">
+                <input
+                  value={replyDraft}
+                  onChange={(e) => setReplyDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && sendReply(selected.id)}
+                  placeholder="Escribe tu respuesta..."
+                  className="flex-1 px-3.5 py-2.5 rounded-full bg-ink-50 border border-ink-200 text-sm outline-none focus:border-brand-500"
+                />
+                <button
+                  onClick={() => sendReply(selected.id)}
+                  disabled={!replyDraft.trim()}
+                  className="w-10 h-10 rounded-full bg-brand-600 text-white flex items-center justify-center hover:bg-brand-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
               </div>
             </>
           )}
