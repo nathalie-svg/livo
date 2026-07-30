@@ -21,7 +21,7 @@ export function Tickets() {
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [replies, setReplies] = useState<Record<string, Reply[]>>({});
-  const [replyDraft, setReplyDraft] = useState('');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -42,13 +42,14 @@ export function Tickets() {
   }
 
   function sendReply(ticketId: string) {
-    if (!replyDraft.trim()) return;
+    const draft = replyDrafts[ticketId] || '';
+    if (!draft.trim()) return;
     const now = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
     setReplies((prev) => ({
       ...prev,
-      [ticketId]: [...(prev[ticketId] || []), { text: replyDraft, time: now }],
+      [ticketId]: [...(prev[ticketId] || []), { text: draft, time: now }],
     }));
-    setReplyDraft('');
+    setReplyDrafts((prev) => ({ ...prev, [ticketId]: '' }));
   }
 
   const filtered = tickets.filter((t) => {
@@ -58,6 +59,7 @@ export function Tickets() {
   });
 
   const selected = tickets.find((t) => t.id === selectedId) || null;
+  const replyDraft = selected ? (replyDrafts[selected.id] || '') : '';
 
   if (loading) return <LoadingState label="Cargando PQRS..." />;
 
@@ -161,7 +163,7 @@ export function Tickets() {
               <div className="p-3 border-t border-ink-100 shrink-0 flex items-center gap-2">
                 <input
                   value={replyDraft}
-                  onChange={(e) => setReplyDraft(e.target.value)}
+                  onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [selected.id]: e.target.value }))}
                   onKeyDown={(e) => e.key === 'Enter' && sendReply(selected.id)}
                   placeholder="Escribe tu respuesta..."
                   className="flex-1 px-3.5 py-2.5 rounded-full bg-ink-50 border border-ink-200 text-sm outline-none focus:border-brand-500"
