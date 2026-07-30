@@ -1,5 +1,5 @@
 import { EMPTY_DEMO_COMPLEX_ID } from '@/lib/auth';
-import type { Tower, Unit, Provider, Settings as SettingsType } from '@/lib/types';
+import type { Tower, Unit, Provider, Complex, Settings as SettingsType } from '@/lib/types';
 
 const STORAGE_KEY = 'livo_local_data';
 
@@ -8,6 +8,7 @@ interface LocalStore {
   units: Unit[];
   providers: Provider[];
   settings: SettingsType | null;
+  complex: Complex | null;
 }
 
 const DEFAULT_SETTINGS_FIELDS: Omit<SettingsType, 'id' | 'complex_id'> = {
@@ -22,7 +23,7 @@ const DEFAULT_SETTINGS_FIELDS: Omit<SettingsType, 'id' | 'complex_id'> = {
 };
 
 function emptyStore(): LocalStore {
-  return { towers: [], units: [], providers: [], settings: null };
+  return { towers: [], units: [], providers: [], settings: null, complex: null };
 }
 
 function readStore(): LocalStore {
@@ -142,6 +143,35 @@ export function localSaveSettings(patch: Partial<SettingsType>): SettingsType {
   const updated: SettingsType = { ...current, ...patch };
   const store = readStore();
   store.settings = updated;
+  writeStore(store);
+  return updated;
+}
+
+const DEFAULT_COMPLEX_FIELDS: Omit<Complex, 'id'> = {
+  name: '',
+  nit: '',
+  address: '',
+  city: '',
+  admin_name: '',
+  admin_email: '',
+  admin_phone: '',
+  whatsapp_number: '',
+};
+
+export function localGetComplex(): Complex {
+  const store = readStore();
+  if (store.complex) return store.complex;
+  const created: Complex = { id: EMPTY_DEMO_COMPLEX_ID, ...DEFAULT_COMPLEX_FIELDS };
+  store.complex = created;
+  writeStore(store);
+  return created;
+}
+
+export function localSaveComplex(patch: Partial<Complex>): Complex {
+  const current = localGetComplex();
+  const updated: Complex = { ...current, ...patch };
+  const store = readStore();
+  store.complex = updated;
   writeStore(store);
   return updated;
 }
