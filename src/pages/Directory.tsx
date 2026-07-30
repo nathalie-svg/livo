@@ -5,8 +5,8 @@ import {
   Upload, FileSpreadsheet, AlertCircle, Loader2,
 } from 'lucide-react';
 import { supabase, COMPLEX_ID } from '@/lib/supabase';
-import type { Unit, Resident, Vehicle, Pet, Invoice, Payment, Tower } from '@/lib/types';
-import { formatCOP, formatDate, initials, invoiceStatusMeta, monthName, paymentMethodLabel } from '@/lib/format';
+import type { Unit, Resident, Vehicle, Pet, Invoice, Payment, Tower, Settings as SettingsType } from '@/lib/types';
+import { calculateMoraInterest, formatCOP, formatDate, initials, invoiceStatusMeta, monthName, paymentMethodLabel } from '@/lib/format';
 import { Badge } from '@/components/ui/Badge';
 import { LoadingState, EmptyState } from '@/components/ui/Feedback';
 import { Modal } from '@/components/ui/Modal';
@@ -27,12 +27,12 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
   const [towers, setTowers] = useState<Tower[]>([]);
   const [selectedUnit, setSelectedUnit] = useState<(Unit & { tower: Tower; residents: Resident[]; vehicles: Vehicle[]; pets: Pet[]; invoices: Invoice[] }) | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [sendModal, setSendModal] = useState(false);
   const [bulkModal, setBulkModal] = useState(false);
   const [bulkStep, setBulkStep] = useState<'upload' | 'preview' | 'processing' | 'done'>('upload');
   const [bulkResult, setBulkResult] = useState<ValidationResult | null>(null);
   const [bulkSummary, setBulkSummary] = useState<{ created: number; updated: number; errors: number } | null>(null);
   const [bulkError, setBulkError] = useState('');
+  const [settings, setSettings] = useState<SettingsType | null>(null);
 
   const loadUnits = useCallback(async () => {
     setLoading(true);
@@ -50,10 +50,16 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
     setTowers(data || []);
   }, []);
 
+  const loadSettings = useCallback(async () => {
+    const { data } = await supabase.from('settings').select('*').eq('complex_id', COMPLEX_ID).maybeSingle();
+    setSettings(data as unknown as SettingsType | null);
+  }, []);
+
   useEffect(() => {
     loadUnits();
     loadTowers();
-  }, [loadUnits, loadTowers]);
+    loadSettings();
+  }, [loadUnits, loadTowers, loadSettings]);
 
   // Load unit detail when selected via spotlight
   useEffect(() => {
@@ -236,7 +242,14 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
   if (detailLoading) return <LoadingState label="Abriendo perfil del inmueble..." />;
 
   if (selectedUnit) {
-    return <UnitDetail unit={selectedUnit} onBack={() => { setSelectedUnit(null); onClearSelection?.(); }} onSendCobro={() => setSendModal(true)} />;
+    return (
+      <UnitDetail
+        unit={selectedUnit}
+        settings={settings}
+        onBack={() => { setSelectedUnit(null); onClearSelection?.(); }}
+        onRefresh={() => openUnitDetail(selectedUnit.id)}
+      />
+    );
   }
 
   return (
@@ -334,22 +347,6 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
           })}
         </div>
       )}
-
-      {/* Send cobro modal */}
-      <Modal
-        open={sendModal}
-        onClose={() => setSendModal(false)}
-        title="Enviar cuenta de cobro"
-        subtitle="Se enviará por WhatsApp con link de pago"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setSendModal(false)}>Cancelar</Button>
-            <Button onClick={() => setSendModal(false)}><Send className="w-4 h-4" /> Enviar</Button>
-          </>
-        }
-      >
-        <p className="text-sm text-ink-600">Selecciona una unidad desde el directorio para generar y enviar la cuenta de cobro.</p>
-      </Modal>
 
       {/* Bulk upload modal */}
       <Modal
@@ -528,11 +525,18 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
   );
 }
 
-function UnitDetail({ unit, onBack, onSendCobro }: {
+function UnitDetail({ unit, settings, onBack, onRefresh }: {
   unit: Unit & { tower: Tower; residents: Resident[]; vehicles: Vehicle[]; pets: Pet[]; invoices: Invoice[] };
+  settings: SettingsType | null;
   onBack: () => void;
-  onSendCobro: () => void;
+  onRefresh: () => void;
 }) {
+  const [costModal, setCostModal] = useState(false);
+  const [costSending, setCostSending] = useState(false);
+  const [costSent, setCostSent] = useState(false);
+  const [payerPhone, setPayerPhone] = useState('');
+  const [payerEmail, setPayerEmail] = useState('');
+
   const owner = unit.residents.find((r) => r.role === 'owner' && r.is_primary);
   const tenant = unit.residents.find((r) => r.role === 'tenant');
   const otherResidents = unit.residents.filter((r) => r !== owner && r !== tenant);
@@ -540,6 +544,19 @@ function UnitDetail({ unit, onBack, onSendCobro }: {
   const sortedInvoices = [...unit.invoices].sort((a, b) => b.period_year - a.period_year || b.period_month - a.period_month);
   const currentInvoice = sortedInvoices[0];
   const isPazYSalvo = currentInvoice?.status === 'paid' || !currentInvoice;
+
+  const payer = unit.payer_role === 'tenant' && tenant ? tenant : owner;
+  const moraInterest = currentInvoice && currentInvoice.status === 'overdue' && settings
+    ? calculateMoraInterest(Number(currentInvoice.balance), currentInvoice.due_date, settings.mora_rate_annual)
+    : 0;
+  const cobroAmount = currentInvoice ? Number(currentInvoice.balance) + moraInterest : 0;
+
+  function openCostModal() {
+    setPayerPhone(payer?.phone || '');
+    setPayerEmail(payer?.email || '');
+    setCostSent(false);
+    setCostModal(true);
+  }
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto animate-slide-up">
@@ -549,7 +566,7 @@ function UnitDetail({ unit, onBack, onSendCobro }: {
       </button>
 
       <div className="card p-6">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-accent-400 to-accent-600 flex items-center justify-center text-white text-xl font-bold">
               {unit.internal_id}
@@ -557,19 +574,21 @@ function UnitDetail({ unit, onBack, onSendCobro }: {
             <div>
               <h1 className="text-2xl font-bold text-ink-900">Apartamento {unit.internal_id}</h1>
               <p className="text-sm text-ink-500">{unit.tower?.name} · Piso {unit.floor} · {unit.area} m²</p>
-              <div className="flex items-center gap-2 mt-2">
-                {isPazYSalvo ? (
-                  <Badge color="success" dot dotColor="bg-success-500">Paz y salvo</Badge>
-                ) : currentInvoice?.status === 'overdue' ? (
-                  <Badge color="danger" dot dotColor="bg-danger-500">En mora</Badge>
-                ) : (
-                  <Badge color="warning" dot dotColor="bg-warning-500">Saldo pendiente</Badge>
-                )}
-                <span className="text-xs text-ink-400">Coef. {unit.coefficient}</span>
-              </div>
             </div>
           </div>
-          <Button onClick={onSendCobro}><Send className="w-4 h-4" /> Generar cobro</Button>
+          <div className="flex items-center gap-3">
+            {isPazYSalvo ? (
+              <Badge color="success" dot dotColor="bg-success-500">Paz y salvo</Badge>
+            ) : currentInvoice?.status === 'overdue' ? (
+              <Badge color="danger" dot dotColor="bg-danger-500">En mora</Badge>
+            ) : (
+              <Badge color="warning" dot dotColor="bg-warning-500">Saldo pendiente</Badge>
+            )}
+            <span className="text-xs text-ink-400">Coef. {unit.coefficient}</span>
+            <Button onClick={openCostModal} disabled={isPazYSalvo} title={isPazYSalvo ? 'No hay saldo pendiente' : undefined}>
+              <Send className="w-4 h-4" /> Generar link de cobro
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -670,6 +689,61 @@ function UnitDetail({ unit, onBack, onSendCobro }: {
           </div>
         )}
       </div>
+
+      <Modal
+        open={costModal}
+        onClose={() => setCostModal(false)}
+        title="Generar link de cobro"
+        subtitle={payer ? `${payer.full_name} · ${unit.payer_role === 'tenant' ? 'Arrendatario' : 'Propietario'}` : undefined}
+        footer={
+          !payer ? (
+            <Button variant="secondary" onClick={() => setCostModal(false)}>Cerrar</Button>
+          ) : costSent ? (
+            <Button onClick={() => setCostModal(false)}><CheckCircle2 className="w-4 h-4" /> Listo</Button>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => setCostModal(false)}>Cancelar</Button>
+              <Button
+                onClick={async () => { setCostSending(true); await new Promise((r) => setTimeout(r, 1200)); setCostSending(false); setCostSent(true); }}
+                disabled={costSending}
+              >
+                {costSending ? 'Enviando...' : <><Send className="w-4 h-4" /> Enviar</>}
+              </Button>
+            </>
+          )
+        }
+      >
+        {!payer ? (
+          <p className="text-sm text-ink-600">Esta unidad no tiene un residente registrado para generar el cobro.</p>
+        ) : costSent ? (
+          <div className="text-center py-6">
+            <div className="w-14 h-14 rounded-full bg-success-100 flex items-center justify-center mx-auto mb-3">
+              <CheckCircle2 className="w-7 h-7 text-success-600" />
+            </div>
+            <p className="text-sm font-semibold text-ink-900">Link de cobro enviado</p>
+            <p className="text-xs text-ink-500 mt-1">{payer.full_name} recibirá el link por WhatsApp</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div>
+              <label className="label">Nombre</label>
+              <p className="text-sm font-medium text-ink-800 mt-1">{payer.full_name}</p>
+            </div>
+            <div>
+              <label className="label">Teléfono</label>
+              <input value={payerPhone} onChange={(e) => setPayerPhone(e.target.value)} className="input" />
+            </div>
+            <div>
+              <label className="label">Correo</label>
+              <input value={payerEmail} onChange={(e) => setPayerEmail(e.target.value)} className="input" />
+            </div>
+            <div>
+              <label className="label">Monto a cobrar</label>
+              <p className="text-lg font-bold text-ink-900 tabular mt-1">{formatCOP(cobroAmount)}</p>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
