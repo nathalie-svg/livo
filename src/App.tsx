@@ -35,7 +35,7 @@ function App() {
     (async () => {
       const [newTickets, pendingRes] = await Promise.all([
         supabase.from('tickets').select('id', { count: 'exact', head: true }).eq('complex_id', session.complexId).eq('status', 'new'),
-        supabase.from('reservations').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+        supabase.from('reservations').select('id, common_area:common_areas!inner(complex_id)', { count: 'exact', head: true }).eq('status', 'pending').eq('common_area.complex_id', session.complexId),
       ]);
       setBadgeCounts({
         tickets: newTickets.count || 0,

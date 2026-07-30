@@ -28,9 +28,9 @@ export function Dashboard({ onNavigate }: DashboardProps) {
       const [invRes, ticketRes, resRes, unitRes, residentRes] = await Promise.all([
         supabase.from('invoices').select('*').eq('complex_id', COMPLEX_ID),
         supabase.from('tickets').select('*').eq('complex_id', COMPLEX_ID).order('created_at', { ascending: false }).limit(5),
-        supabase.from('reservations').select('*, common_area:common_areas(*), unit:units(*)').order('start_time', { ascending: true }).limit(5),
+        supabase.from('reservations').select('*, common_area:common_areas!inner(*), unit:units(*)').eq('common_area.complex_id', COMPLEX_ID).order('start_time', { ascending: true }).limit(5),
         supabase.from('units').select('id', { count: 'exact', head: true }).eq('complex_id', COMPLEX_ID),
-        supabase.from('residents').select('id', { count: 'exact', head: true }),
+        supabase.from('residents').select('id, unit:units!inner(complex_id)', { count: 'exact', head: true }).eq('unit.complex_id', COMPLEX_ID),
       ]);
       setInvoices(invRes.data || []);
       setTickets(ticketRes.data || []);

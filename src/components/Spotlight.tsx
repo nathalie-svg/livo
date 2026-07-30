@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Search, Building2, User, X, ArrowRight } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase, COMPLEX_ID } from '@/lib/supabase';
 import type { Unit } from '@/lib/types';
 
 export interface SpotlightResult {
@@ -45,11 +45,13 @@ export function Spotlight({ open, onClose, onSelect }: SpotlightProps) {
         supabase
           .from('units')
           .select('id, internal_id, floor, tower:towers(name)')
+          .eq('complex_id', COMPLEX_ID)
           .ilike('internal_id', `%${q}%`)
           .limit(10),
         supabase
           .from('residents')
-          .select('id, full_name, document_id, phone, role, unit:units(id, internal_id, tower:towers(name))')
+          .select('id, full_name, document_id, phone, role, unit:units!inner(id, internal_id, tower:towers(name), complex_id)')
+          .eq('unit.complex_id', COMPLEX_ID)
           .or(`full_name.ilike.%${q}%,document_id.ilike.%${q}%`)
           .limit(10),
       ]);
