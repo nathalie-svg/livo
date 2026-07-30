@@ -80,6 +80,7 @@ export function Profile({ email, displayName, onDisplayNameChange }: ProfileProp
             <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="input" />
           </div>
         </div>
+        <p className="text-xs text-ink-400 mt-1">Si olvidas esta contraseña, no hay recuperación dentro de la app: solo se puede restablecer borrando los datos del navegador (localStorage) para este sitio.</p>
         {passwordError && <p className="text-sm text-danger-600">{passwordError}</p>}
         <div className="flex justify-end">
           <Button onClick={updatePassword} disabled={!newPassword || !confirmPassword}>

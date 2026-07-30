@@ -15,6 +15,12 @@ sign-in. One account uses real Supabase data as before. The other
 (`admin1@livo.com`) is fully local — it never touches Supabase and reads/writes
 via `src/lib/localData.ts` (browser localStorage) instead. Pages that support
 both must branch on `isLocalComplex(COMPLEX_ID)` before hitting Supabase.
+Either account's display name and login password can be overridden per-browser
+via "Mi perfil" (`src/pages/Profile.tsx`); overrides are stored in
+`localStorage` under `livo_profile_overrides` and read/written in
+`src/lib/auth.ts` — so a login attempt with the documented demo password can
+fail in a browser where someone changed it, and clearing that `localStorage`
+key resets both accounts back to their hardcoded defaults.
 
 **Current phase: UI-first with hardcoded/dummy data.** The product is meant to be
 fully navigable using dummy data before any real backend wiring happens. Note that
