@@ -6,6 +6,7 @@ import {
 import { supabase, COMPLEX_ID } from '@/lib/supabase';
 import type { Provider } from '@/lib/types';
 import { providerCategoryMeta, buildWhatsAppLink } from '@/lib/format';
+import { isLocalComplex, localGetProviders, localCreateProvider, localUpdateProvider, localDeleteProvider } from '@/lib/localData';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
@@ -43,6 +44,11 @@ export function Providers() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    if (isLocalComplex(COMPLEX_ID)) {
+      setProviders(localGetProviders());
+      setLoading(false);
+      return;
+    }
     const { data } = await supabase
       .from('providers')
       .select('*')
@@ -56,6 +62,13 @@ export function Providers() {
   useEffect(() => { load(); }, [load]);
 
   async function saveProvider(p: Omit<Provider, 'id' | 'complex_id' | 'created_at'>, editingId?: string) {
+    if (isLocalComplex(COMPLEX_ID)) {
+      if (editingId) localUpdateProvider(editingId, p);
+      else localCreateProvider(p);
+      setEditModal({ open: false });
+      load();
+      return;
+    }
     if (editingId) {
       await supabase.from('providers').update({
         name: p.name, category: p.category, phone: p.phone, notes: p.notes, active: p.active,
@@ -68,6 +81,12 @@ export function Providers() {
   }
 
   async function deleteProvider(id: string) {
+    if (isLocalComplex(COMPLEX_ID)) {
+      localDeleteProvider(id);
+      setDeleteConfirm(null);
+      load();
+      return;
+    }
     await supabase.from('providers').delete().eq('id', id);
     setDeleteConfirm(null);
     load();
