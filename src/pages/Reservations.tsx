@@ -29,19 +29,14 @@ export function Reservations() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data: areaData } = await supabase
-      .from('common_areas')
-      .select('*')
-      .eq('complex_id', COMPLEX_ID)
-      .eq('active', true);
-    const areaIds = (areaData || []).map((a) => a.id);
-    const { data: resData } = areaIds.length
-      ? await supabase
-          .from('reservations')
-          .select('*, common_area:common_areas(*), unit:units(*)')
-          .in('common_area_id', areaIds)
-          .order('start_time', { ascending: true })
-      : { data: [] as (Reservation & { common_area: CommonArea; unit: Unit })[] };
+    const [{ data: areaData }, { data: resData }] = await Promise.all([
+      supabase.from('common_areas').select('*').eq('complex_id', COMPLEX_ID).eq('active', true),
+      supabase
+        .from('reservations')
+        .select('*, common_area:common_areas!inner(*), unit:units(*)')
+        .eq('common_area.complex_id', COMPLEX_ID)
+        .order('start_time', { ascending: true }),
+    ]);
     setAreas(areaData || []);
     setReservations(resData as unknown as (Reservation & { common_area: CommonArea; unit: Unit })[] || []);
     setLoading(false);

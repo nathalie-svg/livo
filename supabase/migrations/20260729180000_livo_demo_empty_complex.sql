@@ -1,3 +1,7 @@
+-- NEVER APPLIED / SUPERSEDED: this migration was deliberately never run against
+-- the real Supabase project. The empty demo account now uses src/lib/localData.ts
+-- (browser localStorage) instead, per a later decision to avoid touching Supabase.
+--
 -- # Livo - Demo login support: settings uniqueness + empty demo complex
 --
 -- ## Overview

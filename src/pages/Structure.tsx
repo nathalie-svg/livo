@@ -129,11 +129,13 @@ export function Structure() {
       setPatternModal(false);
       return;
     }
-    const { data } = await supabase.from('settings').upsert(
-      { complex_id: COMPLEX_ID, nomenclature_pattern: pattern },
-      { onConflict: 'complex_id' }
-    ).select().maybeSingle();
-    if (data) setSettings(data as unknown as SettingsType);
+    if (settings) {
+      await supabase.from('settings').update({ nomenclature_pattern: pattern }).eq('id', settings.id);
+      setSettings({ ...settings, nomenclature_pattern: pattern });
+    } else {
+      const { data } = await supabase.from('settings').insert({ complex_id: COMPLEX_ID, nomenclature_pattern: pattern }).select().maybeSingle();
+      if (data) setSettings(data as unknown as SettingsType);
+    }
     setPatternModal(false);
   }
 

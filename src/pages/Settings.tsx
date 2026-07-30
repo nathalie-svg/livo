@@ -62,8 +62,7 @@ export function Settings() {
       setTimeout(() => setSaved(false), 2000);
       return;
     }
-    const { data } = await supabase.from('settings').upsert({
-      complex_id: COMPLEX_ID,
+    const payload = {
       mora_rate_annual: settings.mora_rate_annual,
       ordinary_fee: settings.ordinary_fee,
       due_day: settings.due_day,
@@ -71,8 +70,13 @@ export function Settings() {
       pronto_pago_discount: settings.pronto_pago_discount,
       pronto_pago_days: settings.pronto_pago_days,
       payment_gateway: settings.payment_gateway,
-    }, { onConflict: 'complex_id' }).select().maybeSingle();
-    if (data) setSettings(data as unknown as SettingsType);
+    };
+    if (settings.id) {
+      await supabase.from('settings').update(payload).eq('id', settings.id);
+    } else {
+      const { data } = await supabase.from('settings').insert({ complex_id: COMPLEX_ID, ...payload }).select().maybeSingle();
+      if (data) setSettings(data as unknown as SettingsType);
+    }
     setSaving(false);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);

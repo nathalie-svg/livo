@@ -6,8 +6,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Livo — a property management platform (panel administrativo) for Colombian
 residential complexes (conjuntos residenciales / propiedad horizontal). Single-tenant
-admin panel (no auth screen); all data scoped to one hardcoded `COMPLEX_ID`
+admin panel; all data scoped to one hardcoded `COMPLEX_ID`
 (`src/lib/supabase.ts`).
+
+There is now a lightweight demo login (`src/components/Login.tsx`) with two
+hardcoded accounts defined in `src/lib/auth.ts` that switches `COMPLEX_ID` on
+sign-in. One account uses real Supabase data as before. The other
+(`admin1@livo.com`) is fully local — it never touches Supabase and reads/writes
+via `src/lib/localData.ts` (browser localStorage) instead. Pages that support
+both must branch on `isLocalComplex(COMPLEX_ID)` before hitting Supabase.
 
 **Current phase: UI-first with hardcoded/dummy data.** The product is meant to be
 fully navigable using dummy data before any real backend wiring happens. Note that

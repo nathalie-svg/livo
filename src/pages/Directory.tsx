@@ -12,6 +12,7 @@ import { LoadingState, EmptyState } from '@/components/ui/Feedback';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { downloadTemplate, parseAndValidate, type ValidationResult, type BulkUploadRow } from '@/lib/bulkUpload';
+import { isLocalComplex } from '@/lib/localData';
 
 interface DirectoryProps {
   selectedUnitId?: string | null;
@@ -245,9 +246,11 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
           <h1 className="text-2xl font-bold text-ink-900">Directorio de inmuebles</h1>
           <p className="text-sm text-ink-500 mt-0.5">{units.length} unidades · Conjunto Residencial Los Altos del Bosque</p>
         </div>
-        <Button variant="secondary" onClick={() => { setBulkModal(true); setBulkStep('upload'); setBulkResult(null); setBulkError(''); setBulkSummary(null); }}>
-          <Upload className="w-4 h-4" /> Carga masiva Excel
-        </Button>
+        {!isLocalComplex(COMPLEX_ID) && (
+          <Button variant="secondary" onClick={() => { setBulkModal(true); setBulkStep('upload'); setBulkResult(null); setBulkError(''); setBulkSummary(null); }}>
+            <Upload className="w-4 h-4" /> Carga masiva Excel
+          </Button>
+        )}
       </div>
 
       {/* Filters */}
