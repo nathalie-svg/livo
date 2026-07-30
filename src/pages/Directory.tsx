@@ -1,13 +1,13 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
-  Building2, Search, User, Phone, Mail, CreditCard, Car, PawPrint,
-  ChevronRight, ChevronLeft, Home, Users, ArrowLeft, Send, Link2, CheckCircle2,
+  Building2, Search, Phone, Mail, CreditCard, Car, PawPrint,
+  ChevronRight, ChevronLeft, Home, Users, ArrowLeft, Send, CheckCircle2,
   Upload, FileSpreadsheet, AlertCircle, Loader2, Download, Pencil, Plus, Trash2, Check,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { supabase, COMPLEX_ID } from '@/lib/supabase';
-import type { Unit, Resident, Vehicle, Pet, Invoice, InvoiceItem, Payment, Tower, Settings as SettingsType } from '@/lib/types';
-import { calculateMoraInterest, formatCOP, initials, invoiceStatusMeta, monthName, paymentMethodLabel } from '@/lib/format';
+import type { Unit, Resident, Vehicle, Pet, Invoice, InvoiceItem, Tower, Settings as SettingsType } from '@/lib/types';
+import { calculateMoraInterest, formatCOP, initials, invoiceStatusMeta, monthName } from '@/lib/format';
 import { Badge } from '@/components/ui/Badge';
 import { LoadingState, EmptyState } from '@/components/ui/Feedback';
 import { Modal } from '@/components/ui/Modal';
@@ -248,7 +248,7 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
         unit={selectedUnit}
         settings={settings}
         onBack={() => { setSelectedUnit(null); onClearSelection?.(); }}
-        onRefresh={() => openUnitDetail(selectedUnit.id)}
+        onRefresh={() => { openUnitDetail(selectedUnit.id); loadUnits(); }}
       />
     );
   }
@@ -625,54 +625,69 @@ function UnitDetail({ unit, settings, onBack, onRefresh }: {
     setEditError('');
     try {
       if (owner) {
-        await supabase.from('residents').update({
+        const { error } = await supabase.from('residents').update({
           full_name: result.owner.full_name,
-          document_id: result.owner.document_id,
-          phone: result.owner.phone,
-          email: result.owner.email,
+          document_id: result.owner.document_id || null,
+          phone: result.owner.phone || null,
+          email: result.owner.email || null,
         }).eq('id', owner.id);
+        if (error) throw error;
       } else {
-        await supabase.from('residents').insert({
+        const { error } = await supabase.from('residents').insert({
           unit_id: unit.id,
           role: 'owner',
           is_primary: true,
-          ...result.owner,
+          full_name: result.owner.full_name,
+          document_id: result.owner.document_id || null,
+          phone: result.owner.phone || null,
+          email: result.owner.email || null,
         });
+        if (error) throw error;
       }
 
       if (result.hasTenant) {
         if (tenant) {
-          await supabase.from('residents').update({
+          const { error } = await supabase.from('residents').update({
             full_name: result.tenant.full_name,
-            document_id: result.tenant.document_id,
-            phone: result.tenant.phone,
-            email: result.tenant.email,
+            document_id: result.tenant.document_id || null,
+            phone: result.tenant.phone || null,
+            email: result.tenant.email || null,
           }).eq('id', tenant.id);
+          if (error) throw error;
         } else {
-          await supabase.from('residents').insert({
+          const { error } = await supabase.from('residents').insert({
             unit_id: unit.id,
             role: 'tenant',
             is_primary: false,
-            ...result.tenant,
+            full_name: result.tenant.full_name,
+            document_id: result.tenant.document_id || null,
+            phone: result.tenant.phone || null,
+            email: result.tenant.email || null,
           });
+          if (error) throw error;
         }
       } else if (tenant) {
-        await supabase.from('residents').delete().eq('id', tenant.id);
+        const { error } = await supabase.from('residents').delete().eq('id', tenant.id);
+        if (error) throw error;
       }
 
-      await supabase.from('units').update({ payer_role: result.hasTenant ? result.payerRole : 'owner' }).eq('id', unit.id);
+      const { error: payerRoleError } = await supabase.from('units').update({ payer_role: result.hasTenant ? result.payerRole : 'owner' }).eq('id', unit.id);
+      if (payerRoleError) throw payerRoleError;
 
       const existingVehicleIds = unit.vehicles.map((v) => v.id);
       const keptVehicleIds = new Set(result.vehicles.filter((v) => v.id).map((v) => v.id as string));
       const removedVehicleIds = existingVehicleIds.filter((id) => !keptVehicleIds.has(id));
       if (removedVehicleIds.length > 0) {
-        await supabase.from('vehicles').delete().in('id', removedVehicleIds);
+        const { error } = await supabase.from('vehicles').delete().in('id', removedVehicleIds);
+        if (error) throw error;
       }
       for (const v of result.vehicles) {
         if (v.id) {
-          await supabase.from('vehicles').update({ plate: v.plate, type: v.type, brand: v.brand, color: v.color }).eq('id', v.id);
+          const { error } = await supabase.from('vehicles').update({ plate: v.plate, type: v.type || null, brand: v.brand || null, color: v.color || null }).eq('id', v.id);
+          if (error) throw error;
         } else {
-          await supabase.from('vehicles').insert({ unit_id: unit.id, plate: v.plate, type: v.type, brand: v.brand, color: v.color });
+          const { error } = await supabase.from('vehicles').insert({ unit_id: unit.id, plate: v.plate, type: v.type || null, brand: v.brand || null, color: v.color || null });
+          if (error) throw error;
         }
       }
 
@@ -680,13 +695,16 @@ function UnitDetail({ unit, settings, onBack, onRefresh }: {
       const keptPetIds = new Set(result.pets.filter((p) => p.id).map((p) => p.id as string));
       const removedPetIds = existingPetIds.filter((id) => !keptPetIds.has(id));
       if (removedPetIds.length > 0) {
-        await supabase.from('pets').delete().in('id', removedPetIds);
+        const { error } = await supabase.from('pets').delete().in('id', removedPetIds);
+        if (error) throw error;
       }
       for (const p of result.pets) {
         if (p.id) {
-          await supabase.from('pets').update({ name: p.name, species: p.species, breed: p.breed }).eq('id', p.id);
+          const { error } = await supabase.from('pets').update({ name: p.name, species: p.species || null, breed: p.breed || null }).eq('id', p.id);
+          if (error) throw error;
         } else {
-          await supabase.from('pets').insert({ unit_id: unit.id, name: p.name, species: p.species, breed: p.breed });
+          const { error } = await supabase.from('pets').insert({ unit_id: unit.id, name: p.name, species: p.species || null, breed: p.breed || null });
+          if (error) throw error;
         }
       }
 
@@ -1055,7 +1073,7 @@ function EditUnitModal({ unit, open, saving, error, onClose, onSave }: {
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => { if (!saving) onClose(); }}
       title="Editar inmueble"
       subtitle={`Apartamento ${unit.internal_id}`}
       size="xl"
@@ -1069,8 +1087,12 @@ function EditUnitModal({ unit, open, saving, error, onClose, onSave }: {
               hasTenant,
               tenant: { full_name: tenantName.trim(), document_id: tenantDoc.trim(), phone: tenantPhone.trim(), email: tenantEmail.trim() },
               payerRole,
-              vehicles: vehicles.map((v) => ({ ...v, plate: v.plate.trim(), type: v.type.trim(), brand: v.brand.trim(), color: v.color.trim() })),
-              pets: pets.map((p) => ({ ...p, name: p.name.trim(), species: p.species.trim(), breed: p.breed.trim() })),
+              vehicles: vehicles
+                .map((v) => ({ ...v, plate: v.plate.trim(), type: v.type.trim(), brand: v.brand.trim(), color: v.color.trim() }))
+                .filter((v) => v.plate.length > 0),
+              pets: pets
+                .map((p) => ({ ...p, name: p.name.trim(), species: p.species.trim(), breed: p.breed.trim() }))
+                .filter((p) => p.name.length > 0),
             })}
           >
             {saving ? 'Guardando...' : <><Check className="w-4 h-4" /> Guardar cambios</>}
