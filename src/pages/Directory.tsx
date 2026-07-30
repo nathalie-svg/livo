@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import {
   Building2, Search, User, Phone, Mail, CreditCard, Car, PawPrint,
   ChevronRight, ChevronLeft, Home, Users, ArrowLeft, Send, Link2, CheckCircle2,
-  Upload, FileSpreadsheet, AlertCircle, Loader2, Download,
+  Upload, FileSpreadsheet, AlertCircle, Loader2, Download, Pencil, Plus, Trash2, Check,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { supabase, COMPLEX_ID } from '@/lib/supabase';
@@ -526,6 +526,18 @@ export function Directory({ selectedUnitId, onClearSelection }: DirectoryProps) 
   );
 }
 
+type VehicleFormRow = { id?: string; plate: string; type: string; brand: string; color: string };
+type PetFormRow = { id?: string; name: string; species: string; breed: string };
+
+interface EditUnitFormResult {
+  owner: { full_name: string; document_id: string; phone: string; email: string };
+  hasTenant: boolean;
+  tenant: { full_name: string; document_id: string; phone: string; email: string };
+  payerRole: 'owner' | 'tenant';
+  vehicles: VehicleFormRow[];
+  pets: PetFormRow[];
+}
+
 function UnitDetail({ unit, settings, onBack, onRefresh }: {
   unit: Unit & { tower: Tower; residents: Resident[]; vehicles: Vehicle[]; pets: Pet[]; invoices: (Invoice & { items: InvoiceItem[] })[] };
   settings: SettingsType | null;
@@ -540,6 +552,9 @@ function UnitDetail({ unit, settings, onBack, onRefresh }: {
   const [activeTab, setActiveTab] = useState<'info' | 'payments'>('info');
   const [pageSize, setPageSize] = useState(15);
   const [page, setPage] = useState(1);
+  const [editModal, setEditModal] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState('');
 
   const owner = unit.residents.find((r) => r.role === 'owner' && r.is_primary);
   const tenant = unit.residents.find((r) => r.role === 'tenant');
@@ -605,6 +620,85 @@ function UnitDetail({ unit, settings, onBack, onRefresh }: {
     setCostModal(true);
   }
 
+  async function saveUnitEdits(result: EditUnitFormResult) {
+    setEditSaving(true);
+    setEditError('');
+    try {
+      if (owner) {
+        await supabase.from('residents').update({
+          full_name: result.owner.full_name,
+          document_id: result.owner.document_id,
+          phone: result.owner.phone,
+          email: result.owner.email,
+        }).eq('id', owner.id);
+      } else {
+        await supabase.from('residents').insert({
+          unit_id: unit.id,
+          role: 'owner',
+          is_primary: true,
+          ...result.owner,
+        });
+      }
+
+      if (result.hasTenant) {
+        if (tenant) {
+          await supabase.from('residents').update({
+            full_name: result.tenant.full_name,
+            document_id: result.tenant.document_id,
+            phone: result.tenant.phone,
+            email: result.tenant.email,
+          }).eq('id', tenant.id);
+        } else {
+          await supabase.from('residents').insert({
+            unit_id: unit.id,
+            role: 'tenant',
+            is_primary: false,
+            ...result.tenant,
+          });
+        }
+      } else if (tenant) {
+        await supabase.from('residents').delete().eq('id', tenant.id);
+      }
+
+      await supabase.from('units').update({ payer_role: result.hasTenant ? result.payerRole : 'owner' }).eq('id', unit.id);
+
+      const existingVehicleIds = unit.vehicles.map((v) => v.id);
+      const keptVehicleIds = new Set(result.vehicles.filter((v) => v.id).map((v) => v.id as string));
+      const removedVehicleIds = existingVehicleIds.filter((id) => !keptVehicleIds.has(id));
+      if (removedVehicleIds.length > 0) {
+        await supabase.from('vehicles').delete().in('id', removedVehicleIds);
+      }
+      for (const v of result.vehicles) {
+        if (v.id) {
+          await supabase.from('vehicles').update({ plate: v.plate, type: v.type, brand: v.brand, color: v.color }).eq('id', v.id);
+        } else {
+          await supabase.from('vehicles').insert({ unit_id: unit.id, plate: v.plate, type: v.type, brand: v.brand, color: v.color });
+        }
+      }
+
+      const existingPetIds = unit.pets.map((p) => p.id);
+      const keptPetIds = new Set(result.pets.filter((p) => p.id).map((p) => p.id as string));
+      const removedPetIds = existingPetIds.filter((id) => !keptPetIds.has(id));
+      if (removedPetIds.length > 0) {
+        await supabase.from('pets').delete().in('id', removedPetIds);
+      }
+      for (const p of result.pets) {
+        if (p.id) {
+          await supabase.from('pets').update({ name: p.name, species: p.species, breed: p.breed }).eq('id', p.id);
+        } else {
+          await supabase.from('pets').insert({ unit_id: unit.id, name: p.name, species: p.species, breed: p.breed });
+        }
+      }
+
+      setEditModal(false);
+      onRefresh();
+    } catch {
+      setEditError('No se pudo guardar. Intenta de nuevo.');
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
   return (
     <div className="space-y-5 max-w-5xl mx-auto animate-slide-up">
       {/* Back + header */}
@@ -656,6 +750,12 @@ function UnitDetail({ unit, settings, onBack, onRefresh }: {
 
       {activeTab === 'info' && (
         <>
+          <div className="flex justify-end">
+            <Button variant="secondary" size="sm" onClick={() => { setEditError(''); setEditModal(true); }}>
+              <Pencil className="w-3.5 h-3.5" /> Editar
+            </Button>
+          </div>
+
           {/* Residents */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {owner && (
@@ -858,6 +958,15 @@ function UnitDetail({ unit, settings, onBack, onRefresh }: {
           </div>
         )}
       </Modal>
+
+      <EditUnitModal
+        unit={unit}
+        open={editModal}
+        saving={editSaving}
+        error={editError}
+        onClose={() => setEditModal(false)}
+        onSave={saveUnitEdits}
+      />
     </div>
   );
 }
@@ -892,5 +1001,180 @@ function ResidentCard({ resident, role, roleColor, description }: {
         </div>
       </div>
     </div>
+  );
+}
+
+function EditUnitModal({ unit, open, saving, error, onClose, onSave }: {
+  unit: Unit & { residents: Resident[]; vehicles: Vehicle[]; pets: Pet[] };
+  open: boolean;
+  saving: boolean;
+  error: string;
+  onClose: () => void;
+  onSave: (result: EditUnitFormResult) => void;
+}) {
+  const [ownerName, setOwnerName] = useState('');
+  const [ownerDoc, setOwnerDoc] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
+  const [ownerEmail, setOwnerEmail] = useState('');
+  const [hasTenant, setHasTenant] = useState(false);
+  const [tenantName, setTenantName] = useState('');
+  const [tenantDoc, setTenantDoc] = useState('');
+  const [tenantPhone, setTenantPhone] = useState('');
+  const [tenantEmail, setTenantEmail] = useState('');
+  const [payerRole, setPayerRole] = useState<'owner' | 'tenant'>('owner');
+  const [vehicles, setVehicles] = useState<VehicleFormRow[]>([]);
+  const [pets, setPets] = useState<PetFormRow[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    const owner = unit.residents.find((r) => r.role === 'owner' && r.is_primary);
+    const tenant = unit.residents.find((r) => r.role === 'tenant');
+    setOwnerName(owner?.full_name || '');
+    setOwnerDoc(owner?.document_id || '');
+    setOwnerPhone(owner?.phone || '');
+    setOwnerEmail(owner?.email || '');
+    setHasTenant(!!tenant);
+    setTenantName(tenant?.full_name || '');
+    setTenantDoc(tenant?.document_id || '');
+    setTenantPhone(tenant?.phone || '');
+    setTenantEmail(tenant?.email || '');
+    setPayerRole(unit.payer_role || 'owner');
+    setVehicles(unit.vehicles.map((v) => ({ id: v.id, plate: v.plate, type: v.type, brand: v.brand, color: v.color })));
+    setPets(unit.pets.map((p) => ({ id: p.id, name: p.name, species: p.species, breed: p.breed })));
+  }, [open, unit]);
+
+  function updateVehicle(index: number, field: keyof VehicleFormRow, value: string) {
+    setVehicles((prev) => prev.map((v, i) => (i === index ? { ...v, [field]: value } : v)));
+  }
+  function updatePet(index: number, field: keyof PetFormRow, value: string) {
+    setPets((prev) => prev.map((p, i) => (i === index ? { ...p, [field]: value } : p)));
+  }
+
+  const canSave = ownerName.trim().length > 0 && (!hasTenant || tenantName.trim().length > 0);
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Editar inmueble"
+      subtitle={`Apartamento ${unit.internal_id}`}
+      size="xl"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancelar</Button>
+          <Button
+            disabled={!canSave || saving}
+            onClick={() => onSave({
+              owner: { full_name: ownerName.trim(), document_id: ownerDoc.trim(), phone: ownerPhone.trim(), email: ownerEmail.trim() },
+              hasTenant,
+              tenant: { full_name: tenantName.trim(), document_id: tenantDoc.trim(), phone: tenantPhone.trim(), email: tenantEmail.trim() },
+              payerRole,
+              vehicles: vehicles.map((v) => ({ ...v, plate: v.plate.trim(), type: v.type.trim(), brand: v.brand.trim(), color: v.color.trim() })),
+              pets: pets.map((p) => ({ ...p, name: p.name.trim(), species: p.species.trim(), breed: p.breed.trim() })),
+            })}
+          >
+            {saving ? 'Guardando...' : <><Check className="w-4 h-4" /> Guardar cambios</>}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-6">
+        {error && (
+          <div className="flex items-center gap-2 p-3 rounded-xl bg-danger-50 border border-danger-200">
+            <AlertCircle className="w-4 h-4 text-danger-600" />
+            <p className="text-sm text-danger-700">{error}</p>
+          </div>
+        )}
+
+        <div>
+          <h4 className="text-sm font-semibold text-ink-900 mb-3">Propietario</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label className="label">Nombre</label><input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} className="input" /></div>
+            <div><label className="label">Cédula</label><input value={ownerDoc} onChange={(e) => setOwnerDoc(e.target.value)} className="input" /></div>
+            <div><label className="label">Teléfono</label><input value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} className="input" /></div>
+            <div><label className="label">Correo</label><input value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} className="input" /></div>
+          </div>
+        </div>
+
+        <div>
+          <label className="flex items-center gap-2.5 mb-3">
+            <input type="checkbox" checked={hasTenant} onChange={(e) => setHasTenant(e.target.checked)} className="w-4 h-4 rounded border-ink-300 text-brand-600 focus:ring-brand-500" />
+            <span className="text-sm font-semibold text-ink-900">Esta unidad tiene arrendatario</span>
+          </label>
+          {hasTenant && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div><label className="label">Nombre</label><input value={tenantName} onChange={(e) => setTenantName(e.target.value)} className="input" /></div>
+              <div><label className="label">Cédula</label><input value={tenantDoc} onChange={(e) => setTenantDoc(e.target.value)} className="input" /></div>
+              <div><label className="label">Teléfono</label><input value={tenantPhone} onChange={(e) => setTenantPhone(e.target.value)} className="input" /></div>
+              <div><label className="label">Correo</label><input value={tenantEmail} onChange={(e) => setTenantEmail(e.target.value)} className="input" /></div>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <label className="label">Responsable de pago</label>
+          <select
+            value={hasTenant ? payerRole : 'owner'}
+            onChange={(e) => setPayerRole(e.target.value as 'owner' | 'tenant')}
+            disabled={!hasTenant}
+            className="input disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <option value="owner">Propietario</option>
+            <option value="tenant">Arrendatario</option>
+          </select>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <h4 className="text-sm font-semibold text-ink-900">Vehículos</h4>
+            <Button variant="secondary" size="sm" onClick={() => setVehicles((prev) => [...prev, { plate: '', type: '', brand: '', color: '' }])}>
+              <Plus className="w-3.5 h-3.5" /> Agregar vehículo
+            </Button>
+          </div>
+          {vehicles.length === 0 ? (
+            <p className="text-sm text-ink-400">Sin vehículos registrados</p>
+          ) : (
+            <div className="space-y-2">
+              {vehicles.map((v, i) => (
+                <div key={i} className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 items-center p-2.5 rounded-xl bg-ink-50">
+                  <input value={v.plate} onChange={(e) => updateVehicle(i, 'plate', e.target.value)} placeholder="Placa" className="input !py-2 text-sm" />
+                  <input value={v.type} onChange={(e) => updateVehicle(i, 'type', e.target.value)} placeholder="Tipo" className="input !py-2 text-sm" />
+                  <input value={v.brand} onChange={(e) => updateVehicle(i, 'brand', e.target.value)} placeholder="Marca" className="input !py-2 text-sm" />
+                  <input value={v.color} onChange={(e) => updateVehicle(i, 'color', e.target.value)} placeholder="Color" className="input !py-2 text-sm" />
+                  <button onClick={() => setVehicles((prev) => prev.filter((_, idx) => idx !== i))} className="p-2 rounded-lg text-ink-400 hover:bg-danger-50 hover:text-danger-600 transition-colors">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <h4 className="text-sm font-semibold text-ink-900">Mascotas</h4>
+            <Button variant="secondary" size="sm" onClick={() => setPets((prev) => [...prev, { name: '', species: '', breed: '' }])}>
+              <Plus className="w-3.5 h-3.5" /> Agregar mascota
+            </Button>
+          </div>
+          {pets.length === 0 ? (
+            <p className="text-sm text-ink-400">Sin mascotas registradas</p>
+          ) : (
+            <div className="space-y-2">
+              {pets.map((p, i) => (
+                <div key={i} className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 items-center p-2.5 rounded-xl bg-ink-50">
+                  <input value={p.name} onChange={(e) => updatePet(i, 'name', e.target.value)} placeholder="Nombre" className="input !py-2 text-sm" />
+                  <input value={p.species} onChange={(e) => updatePet(i, 'species', e.target.value)} placeholder="Especie" className="input !py-2 text-sm" />
+                  <input value={p.breed} onChange={(e) => updatePet(i, 'breed', e.target.value)} placeholder="Raza" className="input !py-2 text-sm" />
+                  <button onClick={() => setPets((prev) => prev.filter((_, idx) => idx !== i))} className="p-2 rounded-lg text-ink-400 hover:bg-danger-50 hover:text-danger-600 transition-colors">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
   );
 }
