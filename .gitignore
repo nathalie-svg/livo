@@ -25,3 +25,6 @@ dist-ssr
 qa/screenshots/
 .playwright-mcp/
 .superpowers/
+
+datos-del-conjunto-after-save.png
+providers-whatsapp-button.png

@@ -70,7 +70,7 @@ export function Tickets() {
         <p className="text-sm text-ink-500 mt-0.5">Quejas, Preguntas, Reclamos y Sugerencias</p>
       </div>
 
-      <div className="card overflow-hidden flex" style={{ height: '640px' }}>
+      <div className="card overflow-hidden flex" style={{ height: '590px' }}>
         {/* List panel */}
         <div className={`w-full lg:w-96 shrink-0 border-r border-ink-100 flex-col ${selected ? 'hidden lg:flex' : 'flex'}`}>
           <div className="p-4 border-b border-ink-100 shrink-0">
